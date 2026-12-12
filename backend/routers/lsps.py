@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
+from backend.agents.nlp_agent import extract_hs_prefix
 from backend.agents.orchestrator import default_orchestrator
 from backend.core.events import record_event
 from backend.core.validators import check_lsp_capability, score_lsp_match
@@ -149,12 +150,34 @@ def match_partners_nlp(
         payload.query,
         default_shipment_id=payload.shipment_id,
     )
+    effective_hs = extract_hs_prefix(payload.query) or payload.hs_chapter
     rows = session.exec(
         select(LSPTable).where(LSPTable.service_category == rfq.service_category.value)
     ).all()
-    profiles = [row.to_schema() for row in rows]
-    results = default_orchestrator.matching.match_partners(rfq, profiles, top_k=10)
-    results = default_orchestrator.nlp.explain_matches(rfq, results, hs_chapter=payload.hs_chapter)
+    all_profiles = [row.to_schema() for row in rows]
+
+    eligible_profiles: List[LSPProfile] = []
+    disqualified: List[Dict[str, Any]] = []
+    for p in all_profiles:
+        if effective_hs:
+            ok, reasons = check_lsp_capability(
+                p,
+                origin=rfq.origin_locode,
+                destination=rfq.destination_locode,
+                category=rfq.service_category.value,
+                hs_prefix=effective_hs,
+            )
+            if ok:
+                eligible_profiles.append(p)
+            else:
+                disqualified.append(
+                    {"lsp_id": p.lsp_id, "company_name": p.company_name, "reasons": reasons}
+                )
+        else:
+            eligible_profiles.append(p)
+
+    results = default_orchestrator.matching.match_partners(rfq, eligible_profiles, top_k=10)
+    results = default_orchestrator.nlp.explain_matches(rfq, results, hs_chapter=effective_hs)
 
     record_event(
         session,
@@ -164,16 +187,20 @@ def match_partners_nlp(
         shipment_id=rfq.shipment_id,
         payload={
             "query": payload.query,
+            "effective_hs": effective_hs,
             "parsed_rfq": rfq.model_dump(mode="json"),
             "matched_count": len(results),
+            "disqualified_count": len(disqualified),
         },
         telemetry=telemetry,
     )
     session.commit()
     return {
         "parsed_rfq": rfq.model_dump(mode="json"),
+        "effective_hs": effective_hs,
         "telemetry": telemetry.model_dump(mode="json"),
         "matches": [m.model_dump(mode="json") for m in results],
+        "disqualified": disqualified,
     }
 
 

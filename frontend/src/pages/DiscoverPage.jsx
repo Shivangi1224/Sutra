@@ -131,9 +131,11 @@ export function DiscoverPage() {
             });
             setMatches(res.matches);
             setNlpMeta({
-                lane: `${res.parsed_rfq.origin_locode} → ${res.parsed_rfq.destination_locode} (${res.parsed_rfq.container_type})`,
+                lane: `${res.parsed_rfq.origin_locode} → ${res.parsed_rfq.destination_locode} (${res.parsed_rfq.container_type})${res.effective_hs ? ` · HS ${res.effective_hs}` : ""}`,
                 mode: res.telemetry.execution_mode,
                 model: res.telemetry.model_name,
+                disqualifiedCount: res.disqualified?.length ?? 0,
+                sampleReason: res.disqualified?.[0]?.reasons?.[0] ?? null,
             });
         }
         catch {

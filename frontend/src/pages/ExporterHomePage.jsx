@@ -171,15 +171,6 @@ export function ExporterHomePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button type="button" onClick={actions.toggleNightMode} className={`pressable inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium ${state.nightMode
-            ? "border-holding-border bg-holding-surface text-holding"
-            : "border-border-strong bg-surface text-ink hover:border-holding"}`}>
-            <Moon className="h-3.5 w-3.5" aria-hidden="true"/>
-            <span>
-              {state.nightMode ? "Exit Night Card" : "Switch to Night Card"}
-            </span>
-          </button>
-
           <button type="button" onClick={() => setCreateOpen(true)} className="pressable inline-flex items-center gap-2 rounded-xl bg-holding px-4 py-2 text-xs font-semibold text-paper">
             <Plus className="h-3.5 w-3.5" aria-hidden="true"/>
             <span>New Shipment</span>

@@ -107,11 +107,14 @@ export function ShipmentRoomPage() {
     };
     const handleTransition = async (target) => {
         setFsmFeedback(null);
+        const actorRole = ["freight_forwarder", "customs_broker", "transporter", "shipping_line", "warehouse"].includes(lensRole)
+            ? lensRole
+            : "customs_broker";
         try {
             await api.updateMilestone(shipmentId, {
                 shipment_id: shipmentId,
                 target_status: target,
-                actor_role: "customs_broker",
+                actor_role: actorRole,
                 source_channel: "xportpro",
                 document_refs: ["commercial_invoice", "packing_list", "shipping_bill", "bill_of_lading"],
                 notes: `Triggered from Shipment Room (${lensRole} lens)`,

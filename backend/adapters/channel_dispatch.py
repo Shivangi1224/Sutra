@@ -129,23 +129,42 @@ class ChannelDispatchAgent:
         return "sent_gmail", f"GMAIL-{uuid4().hex[:6].upper()}"
 
     def _send_whatsapp(self, phone: str, text: str) -> tuple[str, str]:
+        # 1. Try Twilio WhatsApp Sandbox if configured
+        tw_sid = os.getenv("TWILIO_ACCOUNT_SID")
+        tw_token = os.getenv("TWILIO_AUTH_TOKEN")
+        tw_from = os.getenv("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
+        if tw_sid and tw_token:
+            tw_url = f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Messages.json"
+            clean_to = phone if phone.startswith("whatsapp:") else f"whatsapp:+{phone.lstrip('+')}"
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(
+                    tw_url,
+                    auth=(tw_sid, tw_token),
+                    data={"From": tw_from, "To": clean_to, "Body": text},
+                )
+                resp.raise_for_status()
+                data = resp.json()
+            return "sent_whatsapp_twilio", str(data.get("sid", f"TW-{uuid4().hex[:6].upper()}"))
+
+        # 2. Try Meta WhatsApp Cloud API if configured
         api_url = os.getenv("WHATSAPP_API_URL", "https://graph.facebook.com/v21.0").rstrip("/")
         phone_id = os.getenv("WHATSAPP_PHONE_ID")
         token = os.getenv("WHATSAPP_TOKEN")
-        if not phone_id or not token:
-            return "simulated_sent", f"SIM-WA-{uuid4().hex[:6].upper()}"
+        if phone_id and token:
+            url = f"{api_url}/{phone_id}/messages"
+            headers = {"Authorization": f"Bearer {token}"}
+            payload = {
+                "messaging_product": "whatsapp",
+                "to": phone,
+                "type": "text",
+                "text": {"body": text},
+            }
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(url, headers=headers, json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+            msg_id = data.get("messages", [{}])[0].get("id", f"WA-{uuid4().hex[:6].upper()}")
+            return "sent_whatsapp", msg_id
 
-        url = f"{api_url}/{phone_id}/messages"
-        headers = {"Authorization": f"Bearer {token}"}
-        payload = {
-            "messaging_product": "whatsapp",
-            "to": phone,
-            "type": "text",
-            "text": {"body": text},
-        }
-        with httpx.Client(timeout=10.0) as client:
-            resp = client.post(url, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-        msg_id = data.get("messages", [{}])[0].get("id", f"WA-{uuid4().hex[:6].upper()}")
-        return "sent_whatsapp", msg_id
+        # 3. Zero-API fallback: standard simulated_sent (frontend can also open wa.me deep link)
+        return "simulated_sent", f"SIM-WA-{uuid4().hex[:6].upper()}"

@@ -34,6 +34,12 @@ PORT_ALIASES: Dict[str, str] = {
 
 CONTAINER_RE = re.compile(r"\b(20GP|40HC|40GP|LCL|20FT|40FT)\b", re.IGNORECASE)
 LOCODE_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{3}$")
+HS_MENTION_RE = re.compile(r"\bHS[-\s:]?(\d{2,8})\b", re.IGNORECASE)
+
+
+def extract_hs_prefix(text: str) -> Optional[str]:
+    m = HS_MENTION_RE.search(text or "")
+    return m.group(1) if m else None
 
 
 def _normalize_locode(raw_val: Optional[str], fallback: str) -> str:
