@@ -1,101 +1,429 @@
 import { useState } from "react";
 import { motion } from "motion/react";
-import { AlertTriangle, ArrowRightLeft, CheckCircle2, Clock, Lock, Send, ShieldAlert, } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  ArrowRightLeft,
+  CheckCircle2,
+  Clock,
+  FileCheck2,
+  KeyRound,
+  Lock,
+  Send,
+  ShieldAlert,
+  Ship,
+  Truck,
+  Warehouse,
+} from "lucide-react";
 import { api, ApiError, isQuoteDriftDetail } from "../../lib/api";
 import { convertCurrency, formatIstDateTime, formatMoney } from "../../lib/fx";
 import { StatusPill } from "../StatusPill";
+
 const INCOTERM_EXPORTER_CHAIRS = {
-    EXW: [],
-    FCA: ["transporter", "customs_broker"],
-    FAS: ["transporter", "customs_broker", "warehouse"],
-    FOB: ["transporter", "customs_broker", "warehouse"],
-    CFR: ["transporter", "customs_broker", "warehouse", "freight_forwarder"],
-    CIF: ["transporter", "customs_broker", "warehouse", "freight_forwarder"],
-    DDP: ["transporter", "customs_broker", "warehouse", "freight_forwarder"],
+  EXW: [],
+  FCA: ["transporter", "customs_broker"],
+  FAS: ["transporter", "customs_broker", "warehouse"],
+  FOB: ["transporter", "customs_broker", "warehouse"],
+  CFR: ["transporter", "customs_broker", "warehouse", "freight_forwarder"],
+  CIF: ["transporter", "customs_broker", "warehouse", "freight_forwarder"],
+  DDP: ["transporter", "customs_broker", "warehouse", "freight_forwarder"],
 };
+
+const CHAIR_FLOW_ORDER = [
+  "transporter",
+  "warehouse",
+  "customs_broker",
+  "freight_forwarder",
+];
+
 const ROLE_LABELS = {
-    transporter: "Transporter",
-    warehouse: "Warehouse / CFS",
-    customs_broker: "Customs Broker (CHA)",
-    freight_forwarder: "Freight Forwarder",
+  transporter: "Transporter",
+  warehouse: "Warehouse / CFS",
+  customs_broker: "Customs Broker (CHA)",
+  freight_forwarder: "Freight Forwarder",
 };
-export function ChairsAndClockPanel({ passport, clockSteps, }) {
-    const [previewIncoterm, setPreviewIncoterm] = useState(passport.incoterm || "FOB");
-    const [batonHolder, setBatonHolder] = useState("customs_broker");
-    const [batonOfferedTo, setBatonOfferedTo] = useState(null);
-    const ownedRoles = INCOTERM_EXPORTER_CHAIRS[previewIncoterm] ?? [];
-    return (<div className="grid gap-6 lg:grid-cols-5">
-      {/* Empty Chairs + Incoterm Translator + Two-Key Baton */}
+
+const ROLE_ICONS = {
+  transporter: Truck,
+  warehouse: Warehouse,
+  customs_broker: FileCheck2,
+  freight_forwarder: Ship,
+};
+
+const GRAPH_COORDS = {
+  exporter: { x: 84, y: 155, xPct: "11%", yPct: "50%" },
+  transporter: { x: 262, y: 76, xPct: "34.5%", yPct: "24.5%" },
+  warehouse: { x: 262, y: 234, xPct: "34.5%", yPct: "75.5%" },
+  customs_broker: { x: 478, y: 76, xPct: "63%", yPct: "24.5%" },
+  freight_forwarder: { x: 478, y: 234, xPct: "63%", yPct: "75.5%" },
+  buyer: { x: 676, y: 155, xPct: "89%", yPct: "50%" },
+};
+
+function curveBetween(a, b, bend = 0) {
+  const mx = (a.x + b.x) / 2 + bend;
+  const my = (a.y + b.y) / 2;
+  return `M ${a.x} ${a.y} Q ${mx} ${my} ${b.x} ${b.y}`;
+}
+
+export function ChairsAndClockPanel({ passport, clockSteps }) {
+  const [previewIncoterm, setPreviewIncoterm] = useState(passport.incoterm || "FOB");
+  const [batonHolder, setBatonHolder] = useState("customs_broker");
+  const [batonOfferedTo, setBatonOfferedTo] = useState(null);
+  const [selectedRole, setSelectedRole] = useState("customs_broker");
+  const ownedRoles = INCOTERM_EXPORTER_CHAIRS[previewIncoterm] ?? [];
+
+  const chairsByRole = Object.fromEntries(
+    (passport.baton_chairs || []).map((c) => [c.role, c]),
+  );
+  const orderedChairs = CHAIR_FLOW_ORDER.map(
+    (role) =>
+      chairsByRole[role] ?? {
+        role,
+        required: ownedRoles.includes(role),
+        assigned_org_id: null,
+        status: "empty",
+      },
+  );
+  const holderIdx = CHAIR_FLOW_ORDER.indexOf(batonHolder);
+  const selectedChair =
+    orderedChairs.find((c) => c.role === selectedRole) ?? orderedChairs[0];
+
+  const relayEdges = [
+    ["transporter", "warehouse", -34],
+    ["warehouse", "customs_broker", 0],
+    ["customs_broker", "freight_forwarder", 34],
+    ["freight_forwarder", "buyer", 0],
+  ];
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-5">
+      {/* Node-and-Edge Graph: Partner Chairs + Incoterm Translator + Two-Key Baton */}
       <section className="rounded-2xl border border-border bg-surface p-5 lg:col-span-3">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
           <div>
             <h2 className="font-serif text-xl font-medium text-ink">
-              Partner Chairs &amp; Two-Key Baton
+              Partner Chairs &amp; Two-Key Baton Graph
             </h2>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Incoterm <span className="font-mono text-ink">{previewIncoterm}</span>{" "}
-              determines which chairs the exporter must fill vs buyer-nominated seats.
+              Click any node to inspect custody or trigger{" "}
+              <span className="font-mono text-ink">Key 1 → Key 2</span> baton handoff under{" "}
+              <span className="font-mono font-semibold text-ink">{previewIncoterm}</span>.
             </p>
           </div>
 
           <div className="flex items-center gap-1.5 rounded-lg border border-border bg-paper p-1">
-            {["EXW", "FOB", "CIF", "DDP"].map((term) => (<button key={term} type="button" onClick={() => setPreviewIncoterm(term)} className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${previewIncoterm === term
-                ? "bg-holding text-paper"
-                : "text-ink-muted hover:text-ink"}`}>
+            {["EXW", "FOB", "CIF", "DDP"].map((term) => (
+              <button
+                key={term}
+                type="button"
+                onClick={() => setPreviewIncoterm(term)}
+                className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
+                  previewIncoterm === term
+                    ? "bg-holding text-paper"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
                 {term}
-              </button>))}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {passport.baton_chairs.map((chair) => {
-            const exporterOwns = ownedRoles.includes(chair.role);
-            const hasBaton = batonHolder === chair.role;
-            const isOffered = batonOfferedTo === chair.role;
-            return (<div key={chair.role} className={`relative rounded-xl border p-4 transition-colors ${hasBaton
-                    ? "border-holding-border bg-holding-surface/40"
-                    : chair.status === "accepted"
-                        ? "border-sighted-border/70 bg-paper"
-                        : "border-border bg-paper"}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-semibold text-ink">
-                      {ROLE_LABELS[chair.role] ?? chair.role}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
-                      {chair.assigned_org_id ?? "Unassigned Chair"}
-                    </div>
+        {/* Graph Legend */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 text-sighted font-medium">
+              <span className="h-0.5 w-4 bg-emerald-600" />
+              Exporter Controls ({ownedRoles.length}/4)
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-ink-muted font-medium">
+              <span className="h-0.5 w-4 border-t-2 border-dashed border-slate-400" />
+              Buyer Seat ({4 - ownedRoles.length}/4)
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-holding font-medium">
+              <span className="h-2.5 w-2.5 rounded-full bg-holding" />
+              Holds Baton
+            </span>
+          </div>
+          <span className="font-mono text-ink-muted">
+            {passport.origin_locode} → {passport.destination_locode}
+          </span>
+        </div>
+
+        {/* Interactive Node & Edge Graph Canvas */}
+        <div className="mt-3 overflow-x-auto">
+          <div
+            className="relative h-[310px] min-w-[660px] rounded-xl border border-border bg-paper"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle, rgba(148,163,184,0.28) 1px, transparent 1px)",
+              backgroundSize: "18px 18px",
+            }}
+          >
+            {/* SVG Edges Layer */}
+            <svg
+              viewBox="0 0 760 310"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              aria-hidden="true"
+            >
+              <defs>
+                <marker
+                  id="arrow-muted"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8" />
+                </marker>
+                <marker
+                  id="arrow-sighted"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
+                </marker>
+                <marker
+                  id="arrow-holding"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706" />
+                </marker>
+              </defs>
+
+              {/* Incoterm Control Edges: Exporter -> 4 Partner Chairs */}
+              {CHAIR_FLOW_ORDER.map((role) => {
+                const exporterOwns = ownedRoles.includes(role);
+                const target = GRAPH_COORDS[role];
+                const bendY = target.y < 155 ? -20 : 20;
+                const pathD = `M ${GRAPH_COORDS.exporter.x} ${GRAPH_COORDS.exporter.y} Q 160 ${155 + bendY} ${target.x} ${target.y}`;
+                return (
+                  <path
+                    key={`own-${role}`}
+                    d={pathD}
+                    fill="none"
+                    stroke={exporterOwns ? "#10b981" : "#cbd5e1"}
+                    strokeWidth={exporterOwns ? 1.8 : 1.2}
+                    strokeDasharray={exporterOwns ? undefined : "4 4"}
+                    opacity={exporterOwns ? 0.65 : 0.7}
+                  />
+                );
+              })}
+
+              {/* Supply-Chain Relay Edges */}
+              {relayEdges.map(([fromKey, toKey, bend], idx) => {
+                const passed = idx < holderIdx;
+                const d = curveBetween(GRAPH_COORDS[fromKey], GRAPH_COORDS[toKey], bend);
+                return (
+                  <path
+                    key={`relay-${fromKey}-${toKey}`}
+                    d={d}
+                    fill="none"
+                    stroke={passed ? "#059669" : "#94a3b8"}
+                    strokeWidth={passed ? 2.4 : 1.75}
+                    markerEnd={passed ? "url(#arrow-sighted)" : "url(#arrow-muted)"}
+                  />
+                );
+              })}
+
+              {/* Active Two-Key Baton Pending Offer Edge */}
+              {batonOfferedTo && GRAPH_COORDS[batonOfferedTo] ? (
+                <motion.path
+                  d={curveBetween(
+                    GRAPH_COORDS[batonHolder],
+                    GRAPH_COORDS[batonOfferedTo],
+                    batonHolder === batonOfferedTo ? 0 : 18,
+                  )}
+                  fill="none"
+                  stroke="#d97706"
+                  strokeWidth={2.8}
+                  strokeDasharray="6 4"
+                  markerEnd="url(#arrow-holding)"
+                  initial={{ pathLength: 0.2, opacity: 0.5 }}
+                  animate={{ pathLength: 1, opacity: 1 }}
+                  transition={{ duration: 0.45 }}
+                />
+              ) : null}
+            </svg>
+
+            {/* Exporter Hub Node */}
+            <div
+              style={{ left: GRAPH_COORDS.exporter.xPct, top: GRAPH_COORDS.exporter.yPct }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 flex w-[112px] flex-col items-center rounded-2xl border-2 border-ink/20 bg-surface px-2.5 py-2 text-center shadow-sm"
+            >
+              <span className="font-mono text-[9px] uppercase tracking-wider text-ink-muted">
+                Origin Hub
+              </span>
+              <span className="mt-0.5 text-[11px] font-semibold text-ink leading-tight">
+                {passport.exporter_name.split(",")[0]}
+              </span>
+              <span className="mt-1 rounded bg-holding-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-holding">
+                {previewIncoterm}
+              </span>
+            </div>
+
+            {/* 4 Interactive Partner Chair Nodes */}
+            {orderedChairs.map((chair, idx) => {
+              const coord = GRAPH_COORDS[chair.role];
+              const exporterOwns = ownedRoles.includes(chair.role);
+              const hasBaton = batonHolder === chair.role;
+              const isOffered = batonOfferedTo === chair.role;
+              const isSelected = selectedRole === chair.role;
+              const Icon = ROLE_ICONS[chair.role] ?? Ship;
+
+              return (
+                <button
+                  key={chair.role}
+                  type="button"
+                  onClick={() => setSelectedRole(chair.role)}
+                  style={{ left: coord.xPct, top: coord.yPct }}
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex w-[148px] flex-col items-center rounded-2xl border px-3 py-2 text-center transition-all ${
+                    hasBaton
+                      ? "border-2 border-holding bg-holding-surface shadow-md ring-4 ring-holding/15"
+                      : isOffered
+                        ? "border-2 border-dashed border-sighted bg-sighted-surface/70 shadow-sm"
+                        : isSelected
+                          ? "border-2 border-ink bg-surface shadow-sm"
+                          : exporterOwns
+                            ? "border-sighted-border bg-surface hover:border-ink/50"
+                            : "border-border-strong bg-surface-elevated/80 hover:border-ink/40"
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span className="font-mono text-[9px] font-semibold text-ink-muted">
+                      #{idx + 1}
+                    </span>
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full ${
+                        hasBaton
+                          ? "bg-holding text-paper"
+                          : exporterOwns
+                            ? "bg-sighted-surface text-sighted"
+                            : "bg-paper text-ink-muted"
+                      }`}
+                    >
+                      <Icon className="h-3 w-3" aria-hidden="true" />
+                    </span>
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        hasBaton
+                          ? "bg-holding animate-ping"
+                          : exporterOwns
+                            ? "bg-emerald-500"
+                            : "bg-slate-300"
+                      }`}
+                    />
                   </div>
-                  <StatusPill tone={exporterOwns
-                    ? chair.assigned_org_id
-                        ? "sighted"
-                        : "holding"
-                    : "neutral"}>
-                    {exporterOwns ? "Exporter Owns" : "Buyer Seat"}
-                  </StatusPill>
-                </div>
 
-                {/* Two-Key Baton indicator */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-3">
-                  {hasBaton ? (<motion.div layoutId="active-baton-pill" transition={{ type: "spring", duration: 0.35, bounce: 0.15 }} className="inline-flex items-center gap-1.5 rounded-full border border-holding-border bg-holding-surface px-2.5 py-0.5 text-[11px] font-semibold text-holding">
-                      <ArrowRightLeft className="h-3 w-3" aria-hidden="true"/>
-                      <span>Holds Baton</span>
-                    </motion.div>) : isOffered ? (<button type="button" onClick={() => {
-                        setBatonHolder(chair.role);
-                        setBatonOfferedTo(null);
-                    }} className="pressable inline-flex items-center gap-1 rounded-full border border-sighted-border bg-sighted-surface px-2.5 py-0.5 text-[11px] font-semibold text-sighted">
-                      <CheckCircle2 className="h-3 w-3" aria-hidden="true"/>
-                      <span>Key 2: Accept Baton</span>
-                    </button>) : (<button type="button" onClick={() => setBatonOfferedTo(chair.role)} className="pressable rounded-full border border-border-strong bg-surface-elevated px-2.5 py-0.5 text-[11px] text-ink-secondary hover:border-holding hover:text-holding">
-                      Key 1: Offer Baton
-                    </button>)}
+                  <div className="mt-1 text-[11px] font-semibold text-ink leading-tight">
+                    {ROLE_LABELS[chair.role] ?? chair.role}
+                  </div>
+                  <div className="mt-0.5 max-w-full truncate font-mono text-[9px] text-ink-muted">
+                    {chair.assigned_org_id ?? "Unassigned"}
+                  </div>
 
-                  <span className="font-mono text-[11px] text-ink-muted">
-                    {chair.status}
-                  </span>
-                </div>
-              </div>);
-        })}
+                  {hasBaton ? (
+                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-holding px-2 py-0.5 text-[9px] font-semibold text-paper">
+                      <ArrowRightLeft className="h-2.5 w-2.5" aria-hidden="true" />
+                      Holds Baton
+                    </span>
+                  ) : isOffered ? (
+                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-sighted px-2 py-0.5 text-[9px] font-semibold text-paper">
+                      <KeyRound className="h-2.5 w-2.5" aria-hidden="true" />
+                      Key 2 Pending
+                    </span>
+                  ) : (
+                    <span className="mt-1.5 font-mono text-[9px] text-ink-muted">
+                      {exporterOwns ? "Exporter Seat" : "Buyer Seat"}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {/* Destination / Buyer Guest Node */}
+            <div
+              style={{ left: GRAPH_COORDS.buyer.xPct, top: GRAPH_COORDS.buyer.yPct }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 flex w-[108px] flex-col items-center rounded-2xl border border-border-strong bg-surface px-2.5 py-2 text-center shadow-sm"
+            >
+              <span className="font-mono text-[9px] uppercase tracking-wider text-ink-muted">
+                Destination
+              </span>
+              <span className="mt-0.5 font-mono text-xs font-semibold text-ink">
+                {passport.destination_locode}
+              </span>
+              <span className="mt-1 text-[10px] text-ink-muted">Buyer Seat</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Selected Node Inspector & Two-Key Baton Controls */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-paper px-3.5 py-2.5 text-xs">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-ink">
+                {ROLE_LABELS[selectedChair.role] ?? selectedChair.role}
+              </span>
+              <StatusPill
+                tone={ownedRoles.includes(selectedChair.role) ? "sighted" : "neutral"}
+              >
+                {ownedRoles.includes(selectedChair.role) ? "Exporter Owns" : "Buyer Seat"}
+              </StatusPill>
+              <span className="font-mono text-[11px] text-ink-muted">
+                {selectedChair.assigned_org_id ?? "Unassigned Chair"}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-ink-muted">
+              Current Custody:{" "}
+              <span className="font-medium text-holding">
+                {ROLE_LABELS[batonHolder] ?? batonHolder}
+              </span>
+              {batonOfferedTo
+                ? ` → Offering to ${ROLE_LABELS[batonOfferedTo] ?? batonOfferedTo}`
+                : ""}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {batonHolder === selectedChair.role ? (
+              <span className="inline-flex items-center gap-1 rounded-lg border border-holding-border bg-holding-surface px-2.5 py-1 text-[11px] font-semibold text-holding">
+                <ArrowRightLeft className="h-3 w-3" aria-hidden="true" />
+                Active Holder
+              </span>
+            ) : batonOfferedTo === selectedChair.role ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setBatonHolder(selectedChair.role);
+                  setBatonOfferedTo(null);
+                }}
+                className="pressable inline-flex items-center gap-1 rounded-lg border border-sighted-border bg-sighted-surface px-3 py-1 text-[11px] font-semibold text-sighted"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Key 2: Accept Baton
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setBatonOfferedTo(selectedChair.role)}
+                className="pressable inline-flex items-center gap-1 rounded-lg border border-border-strong bg-surface px-3 py-1 text-[11px] font-medium text-ink-secondary hover:border-holding hover:text-holding"
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                Key 1: Offer Baton Here
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
