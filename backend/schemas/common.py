@@ -72,3 +72,34 @@ class TicketStatus(str, Enum):
     IN_PROGRESS = "in_progress"
     RESOLVED = "resolved"
     ESCALATED = "escalated"
+
+
+class LensRole(str, Enum):
+    EXPORTER = "exporter"
+    TRANSPORTER = "transporter"
+    CUSTOMS_BROKER = "customs_broker"
+    FREIGHT_FORWARDER = "freight_forwarder"
+    WAREHOUSE = "warehouse"
+    BUYER_GUEST = "buyer_guest"
+    ADMIN = "admin"
+
+
+class DocumentSightStatus(str, Enum):
+    PRIVATE = "private"
+    SHARED = "shared"
+    SIGHTED = "sighted"
+    SUPERSEDED = "superseded"
+
+
+class ConflictStatus(str, Enum):
+    OPEN = "open"
+    RESOLVED_BY_EDIT = "resolved_by_edit"
+    RESOLVED_BY_SHORT_SHIP = "resolved_by_short_ship"
+    WAIVED = "waived"
+
+
+class BatonStatus(str, Enum):
+    EMPTY = "empty"
+    OFFERED = "offered"
+    ACCEPTED = "accepted"
+    RELEASED = "released"
