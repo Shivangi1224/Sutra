@@ -1,0 +1,49 @@
+name: Task Ticket
+description: Structured task or agent-to-agent handoff ticket for Logithon
+title: "[TASK]: "
+labels: ["triage"]
+body:
+  - type: dropdown
+    id: role
+    attributes:
+      label: Assigned Role
+      options:
+        - Orchestrator (@mihirkamat03)
+        - Agentic (@YashKirpalani)
+        - Backend (@anuj-devspace)
+        - Frontend (@Shivangi1224)
+    validations:
+      required: true
+  - type: input
+    id: branch
+    attributes:
+      label: Target Branch
+      placeholder: feat/backend-real-data-seed
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Owned Folder Scope & Goal
+      description: Which files/folders this ticket may modify and what it must deliver.
+    validations:
+      required: true
+  - type: textarea
+    id: strict_rules
+    attributes:
+      label: Strict Rules & Invariants
+      description: Code-first checks, Pydantic validations, FSM rules, or cost constraints that MUST hold.
+    validations:
+      required: true
+  - type: textarea
+    id: real_data_test
+    attributes:
+      label: Real Data Test Case
+      description: Concrete real-world input (e.g. INNSA -> DEHAM, HS 610910) and expected output.
+    validations:
+      required: true
+  - type: textarea
+    id: handoff
+    attributes:
+      label: Handoff / Dependencies
+      description: Which other role needs to know when this is done (e.g., needs-frontend, needs-agentic).
