@@ -15,9 +15,16 @@ import {
   Send,
 } from "lucide-react";
 import { DriverPhoneFlow } from "../components/DriverPhoneFlow";
+import { BatonNodeGraph } from "../components/BatonNodeGraph";
 import { useWorkspace } from "../context/WorkspaceContext";
 
-type RoomLens = "exporter" | "transporter" | "customs_broker" | "admin";
+type RoomLens =
+  | "exporter"
+  | "transporter"
+  | "warehouse"
+  | "customs_broker"
+  | "freight_forwarder"
+  | "admin";
 
 export function ShipmentRoomPage() {
   const { shipmentId = "SHP-1001" } = useParams();
@@ -42,7 +49,7 @@ export function ShipmentRoomPage() {
   const openConflict = conflicts[0];
   const acceptedCount = batonChairs.filter((c) => c.status === "accepted").length;
 
-  const isPriceHidden = lens === "transporter";
+  const isPriceHidden = lens === "transporter" || lens === "warehouse";
   const customsChair = batonChairs.find((c) => c.role === "customs_broker");
   const customsAccepted = customsChair?.status === "accepted";
 
@@ -86,8 +93,10 @@ export function ShipmentRoomPage() {
             <Tabs.List className="inline-flex flex-wrap rounded-xl border border-border-light bg-white p-1 gap-1">
               {[
                 { id: "exporter", label: "Exporter" },
-                { id: "transporter", label: "Transporter phone" },
+                { id: "transporter", label: "Transporter" },
+                { id: "warehouse", label: "Warehouse" },
                 { id: "customs_broker", label: "Customs agent" },
+                { id: "freight_forwarder", label: "Freight forwarder" },
                 { id: "admin", label: "Admin" },
               ].map((t) => (
                 <Tabs.Trigger
@@ -225,6 +234,8 @@ export function ShipmentRoomPage() {
         </motion.div>
       ) : (
         /* 3-Column Shipment Room matching Sutra_UI_Design.pdf Page 17 */
+        <div className="space-y-5">
+          <BatonNodeGraph chairs={batonChairs} activeLens={lens} onAcceptBaton={acceptBaton} />
         <motion.div
           key={lens}
           initial={{ opacity: 0, y: 4 }}
@@ -232,25 +243,36 @@ export function ShipmentRoomPage() {
           transition={{ duration: 0.22 }}
           className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
         >
-          {/* Left: Who's in the room */}
+          {/* Left: Who's in the room (Connected Node Graph) */}
           <div className="lg:col-span-3 space-y-4">
-            <div className="rounded-2xl border border-border-light bg-white p-4">
+            <div className="rounded-2xl border border-border-light bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between pb-3 border-b border-border-light">
                 <h2 className="text-xs font-bold text-ink">Who’s in the room</h2>
                 <span className="font-mono text-[11px] text-muted-light">
-                  {acceptedCount} of 7 chairs
+                  {acceptedCount} of 7 nodes
                 </span>
               </div>
 
-              <div className="mt-3 space-y-3">
+              <div className="relative mt-4 space-y-3 pl-5 before:absolute before:top-4 before:bottom-4 before:left-[9px] before:w-[2px] before:bg-border-light">
                 {batonChairs.map((chair) => {
                   const isEmpty = chair.status === "empty";
                   const isOffered = chair.status === "offered";
+                  const isAccepted = chair.status === "accepted";
                   return (
                     <div
                       key={chair.role}
-                      className="flex items-center justify-between gap-2 text-xs"
+                      className="relative flex items-center justify-between gap-2 rounded-xl bg-ivory-surface/70 p-2 text-xs shadow-xs transition-shadow hover:shadow-sm"
                     >
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -left-[18px] top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-white shadow-xs ${
+                          isAccepted
+                            ? "bg-verified"
+                            : isEmpty
+                              ? "bg-border-light"
+                              : "bg-zari"
+                        }`}
+                      />
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
                           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
@@ -545,6 +567,7 @@ export function ShipmentRoomPage() {
             </div>
           </div>
         </motion.div>
+        </div>
       )}
 
       <p className="text-[11px] text-muted-light">Sample data for design purposes.</p>

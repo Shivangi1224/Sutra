@@ -12,6 +12,10 @@ import {
   Truck,
 } from "lucide-react";
 import { useWorkspace } from "../context/WorkspaceContext";
+import {
+  ExecutionCostDonut,
+  ShipmentThroughputChart,
+} from "../components/AnalyticsCharts";
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -43,8 +47,8 @@ export function HomePage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-4xl sm:text-[2.75rem] leading-none text-ink tracking-tight">
-            Good evening, Anita
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold leading-none text-ink tracking-tight">
+            Export Dispatch Overview
           </h1>
           <p className="mt-1.5 text-xs text-muted-light">
             Sunday 13 December · {shipments.filter((s) => s.status !== "DELIVERED").length} active shipments
@@ -88,6 +92,16 @@ export function HomePage() {
             chase messages you didn’t have to send this week.
           </p>
         </div>
+      </div>
+
+      {/* Analytics Graphs Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <ShipmentThroughputChart shipments={shipments} />
+        <ExecutionCostDonut
+          deterministicPct={deterministicPct}
+          totalEvents={totalEventsCount}
+          totalCostUsd={totalCostUsd}
+        />
       </div>
 
       {/* Main 2-column grid */}

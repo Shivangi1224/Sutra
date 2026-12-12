@@ -46,7 +46,7 @@ export class ApiError extends Error {
 
 async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), 45000);
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       headers: {
@@ -256,7 +256,23 @@ export const sutraApi = {
       () =>
         rawRequest<{
           parsed_rfq: Record<string, unknown>;
-          matches: Array<{ lsp: (typeof SEED_LSPS)[0]; match_score: number }>;
+          effective_hs?: string | null;
+          telemetry?: {
+            execution_mode: string;
+            model_name: string;
+            estimated_cost_usd: number;
+          };
+          matches: Array<{
+            lsp: (typeof SEED_LSPS)[0];
+            match_score: number;
+            deterministic_reasons?: string[];
+            ai_tradeoff_summary?: string | null;
+          }>;
+          disqualified?: Array<{
+            lsp_id: string;
+            company_name: string;
+            reasons: string[];
+          }>;
         }>("/api/match/nlp", {
           method: "POST",
           body: JSON.stringify({ query, shipment_id: shipmentId }),
@@ -266,12 +282,22 @@ export const sutraApi = {
           service_category: "customs_broker",
           hs_chapter: "08",
           origin_locode: "INNSA",
+          destination_locode: "AEJEA",
           max_variance_pct: 2,
+        },
+        effective_hs: null as string | null,
+        telemetry: {
+          execution_mode: "deterministic",
+          model_name: "none",
+          estimated_cost_usd: 0,
         },
         matches: SEED_LSPS.slice(0, 4).map((lsp, idx) => ({
           lsp,
           match_score: 96 - idx * 2,
+          deterministic_reasons: ["Verified specialist on lane"],
+          ai_tradeoff_summary: `SLA ${lsp.avg_sla_score}/100 · Variance ${lsp.quote_variance_pct}%`,
         })),
+        disqualified: [] as Array<{ lsp_id: string; company_name: string; reasons: string[] }>,
       })
     );
   },

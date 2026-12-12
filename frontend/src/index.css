@@ -20,9 +20,10 @@
   --color-muted-light: #5C6478;
   --color-muted-dark: #9AA4BE;
 
-  /* Typography */
-  --font-display: "Instrument Serif", Georgia, serif;
-  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  /* Typography (Inter + Poppins for Landing + JetBrains Mono) */
+  --font-display: "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-landing: "Poppins", "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
   /* Easing */
@@ -37,6 +38,17 @@
     color: #0D1426;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
   }
 
   ::selection {
@@ -44,9 +56,90 @@
     color: inherit;
   }
 
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: pageEnter 260ms var(--ease-out) both;
+}
+
+.font-landing,
+.font-landing .font-display {
+  font-family: var(--font-landing);
+}
+
+.card-elevated {
+  box-shadow: 0 4px 18px rgba(13, 20, 38, 0.07), 0 1px 4px rgba(13, 20, 38, 0.05);
+  transition: box-shadow 220ms var(--ease-out), transform 220ms var(--ease-out);
+}
+
+.card-elevated:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(13, 20, 38, 0.11), 0 2px 6px rgba(13, 20, 38, 0.06);
+}
+
+.sutra-press {
+  transition: transform 180ms var(--ease-out), background-color 180ms var(--ease-out), border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out), color 180ms var(--ease-out);
+}
+
+.sutra-press:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.sutra-press:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.reveal-section {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 450ms var(--ease-out), transform 450ms var(--ease-out);
+}
+
+.reveal-from-right {
+  opacity: 0;
+  transform: translateX(36px);
+  transition: opacity 480ms var(--ease-out), transform 480ms var(--ease-out);
+}
+
+.reveal-from-left {
+  opacity: 0;
+  transform: translateX(-36px);
+  transition: opacity 480ms var(--ease-out), transform 480ms var(--ease-out);
+}
+
+.reveal-section.is-visible,
+.reveal-from-right.is-visible,
+.reveal-from-left.is-visible {
+  opacity: 1;
+  transform: translate(0, 0);
 }
 
 /* Midnight blueprint coordinate grid (seen on Hero, Phone/Lens, Cost, Footer, Sidebar) */

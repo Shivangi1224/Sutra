@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Check, Cpu, Search, Sparkles } from "lucide-react";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { sutraApi } from "../lib/api";
+import { LspVarianceChart } from "../components/AnalyticsCharts";
 
 export function DirectoryPage() {
   const navigate = useNavigate();
@@ -24,6 +25,20 @@ export function DirectoryPage() {
   const [maxVariance, setMaxVariance] = useState<number>(2);
   const [certFilter, setCertFilter] = useState<string>("APEDA");
   const [sortBy, setSortBy] = useState<"best" | "variance" | "detention">("best");
+  const [nlpResult, setNlpResult] = useState<{
+    live: boolean;
+    lane: string;
+    mode: string;
+    model: string;
+    matches: Array<{
+      lsp: (typeof lsps)[0];
+      match_score: number;
+      deterministic_reasons?: string[];
+      ai_tradeoff_summary?: string | null;
+    }>;
+    disqualified: Array<{ lsp_id: string; company_name: string; reasons: string[] }>;
+  } | null>(null);
+  const [searchingNlp, setSearchingNlp] = useState(false);
 
   const clearFilters = () => {
     setServiceFilter("all");
@@ -35,14 +50,34 @@ export function DirectoryPage() {
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await sutraApi.matchPartnersNlp(query, "SHP-1001");
-    pushToast({
-      tone: "lens",
-      title: "Intent parsed & rules applied",
-      detail: res.live
-        ? "Ranked live via Capability Graph & NLP explainer."
-        : "Matched 4 verified specialists under HS 08 at INNSA (variance ≤ 2%).",
-    });
+    setSearchingNlp(true);
+    try {
+      const res = await sutraApi.matchPartnersNlp(query, "SHP-1001");
+      const parsed = res.data.parsed_rfq ?? {};
+      const origin = String(parsed.origin_locode ?? "INNSA");
+      const dest = String(parsed.destination_locode ?? "AEJEA");
+      const hsLabel = res.data.effective_hs ? ` · HS ${res.data.effective_hs}` : "";
+      setNlpResult({
+        live: res.live,
+        lane: `${origin} → ${dest}${hsLabel}`,
+        mode: res.data.telemetry?.execution_mode ?? "deterministic",
+        model: res.data.telemetry?.model_name ?? "none",
+        matches: res.data.matches ?? [],
+        disqualified: res.data.disqualified ?? [],
+      });
+      pushToast({
+        tone: res.data.matches.length === 0 ? "conflict" : "lens",
+        title:
+          res.data.matches.length === 0
+            ? "0 partners qualified"
+            : "Intent parsed & rules applied",
+        detail: res.live
+          ? `${res.data.matches.length} matched (${res.data.disqualified?.length ?? 0} disqualified) via ${res.data.telemetry?.model_name ?? "rules"}.`
+          : "Matched verified specialists (offline fallback).",
+      });
+    } finally {
+      setSearchingNlp(false);
+    }
   };
 
   const qualifying = useMemo(() => {
@@ -84,7 +119,7 @@ export function DirectoryPage() {
       {/* Mango NLP search bar */}
       <form
         onSubmit={handleSearch}
-        className="rounded-2xl border border-border-light bg-white p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+        className="card-elevated rounded-2xl bg-white p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
       >
         <div className="flex items-center gap-2.5 px-3 py-1.5 flex-1">
           <Sparkles className="h-4 w-4 text-zari shrink-0" />
@@ -116,21 +151,99 @@ export function DirectoryPage() {
         ].map((chip) => (
           <span
             key={chip}
-            className="rounded-full border border-border-light bg-white px-3 py-1 font-medium text-ink"
+            className="rounded-full bg-white px-3 py-1 font-medium text-ink shadow-sm"
           >
             {chip}
           </span>
         ))}
         <span className="inline-flex items-center gap-1.5 rounded-full bg-lens/12 px-3 py-1 font-semibold text-lens">
           <Cpu className="h-3.5 w-3.5" />
-          Rules decide who qualifies
+          {searchingNlp ? "Matching…" : "Rules decide who qualifies"}
         </span>
       </div>
 
+      {/* Live NLP Match / Disqualification Results */}
+      {nlpResult ? (
+        nlpResult.matches.length > 0 ? (
+          <div className="card-elevated rounded-2xl bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-light">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
+                <span>Smart Match Results ({nlpResult.matches.length} scored)</span>
+                <span className="rounded-full bg-lens/10 px-2.5 py-0.5 font-mono text-[11px] text-lens">
+                  {nlpResult.lane} · {nlpResult.mode} ({nlpResult.model})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNlpResult(null)}
+                className="text-xs text-muted-light hover:text-ink"
+              >
+                Clear
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+              {nlpResult.matches.slice(0, 3).map((m) => (
+                <div
+                  key={m.lsp.lsp_id}
+                  className="rounded-xl bg-ivory-surface p-3.5 text-xs shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-ink">{m.lsp.company_name}</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono font-bold text-[#0F766E] tabular-nums">
+                      {m.match_score.toFixed(1)} pts
+                    </span>
+                  </div>
+                  {m.deterministic_reasons?.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {m.deterministic_reasons.slice(0, 3).map((r) => (
+                        <span
+                          key={r}
+                          className="rounded-md bg-white px-2 py-0.5 text-[11px] text-muted-light shadow-xs"
+                        >
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  {m.ai_tradeoff_summary ? (
+                    <p className="mt-2 text-[11px] font-medium text-ember">{m.ai_tradeoff_summary}</p>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div
+            role="alert"
+            className="rounded-2xl border border-[#FFC6BE] bg-[#FFF0EE] p-4 text-xs"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-[#C94435]">
+                0 verified partners match ({nlpResult.lane}) — {nlpResult.disqualified.length} disqualified
+              </span>
+              <button
+                type="button"
+                onClick={() => setNlpResult(null)}
+                className="text-muted-light hover:text-ink"
+              >
+                Dismiss
+              </button>
+            </div>
+            {nlpResult.disqualified[0]?.reasons?.[0] ? (
+              <p className="mt-1 text-ink">
+                Reason: {nlpResult.disqualified[0].reasons[0]}
+              </p>
+            ) : null}
+          </div>
+        )
+      ) : null}
+
+      {lsps.length > 0 ? <LspVarianceChart lsps={lsps} /> : null}
+
       {/* Filters + Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Filters rail */}
-        <aside className="lg:col-span-3 rounded-2xl border border-border-light bg-white p-4 space-y-4 text-xs">
+        {/* Filters rail (shadow-based, no solid border) */}
+        <aside className="card-elevated lg:col-span-3 rounded-2xl bg-white p-4 space-y-4 text-xs">
           <div className="flex items-center justify-between pb-2 border-b border-border-light">
             <span className="font-bold text-ink">Filters</span>
             <button
@@ -282,7 +395,7 @@ export function DirectoryPage() {
                 onChange={(e) =>
                   setSortBy(e.target.value as "best" | "variance" | "detention")
                 }
-                className="rounded-xl border border-border-light bg-white px-3 py-1.5 text-xs font-semibold text-ink"
+                className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-ink shadow-xs"
               >
                 <option value="best">Best match</option>
                 <option value="variance">Lowest variance</option>
@@ -298,10 +411,10 @@ export function DirectoryPage() {
                 <div
                   key={partner.lsp_id}
                   onClick={() => togglePartnerSelection(partner.lsp_id)}
-                  className={`cursor-pointer rounded-2xl bg-white p-5 transition-all ${
+                  className={`card-elevated cursor-pointer rounded-2xl bg-white p-5 transition-all duration-200 ${
                     selected
-                      ? "border-2 border-ink shadow-sm"
-                      : "border border-border-light hover:border-ink/40"
+                      ? "ring-2 ring-ink"
+                      : "hover:-translate-y-0.5"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">

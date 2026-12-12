@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import {
@@ -33,6 +33,7 @@ const NAV_ITEMS = [
 
 export function AppShell() {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     currency,
     setCurrency,
@@ -62,9 +63,9 @@ export function AppShell() {
 
   return (
     <Tooltip.Provider delayDuration={250}>
-      <div className="min-h-screen flex bg-ivory text-ink">
-        {/* Midnight Left Sidebar */}
-        <aside className="hidden md:flex md:w-[236px] md:shrink-0 flex-col justify-between bg-midnight-grid text-ivory border-r border-ivory/10">
+      <div className="min-h-screen flex bg-[#ECE7DA] text-ink md:gap-4 md:p-4">
+        {/* Floating Separated Midnight Left Sidebar */}
+        <aside className="hidden md:sticky md:top-4 md:flex md:h-[calc(100dvh-2rem)] md:w-[244px] md:shrink-0 flex-col justify-between bg-midnight-grid text-ivory md:rounded-2xl md:border md:border-ivory/10 md:shadow-xl">
           <div>
             <div className="px-4 pt-4 pb-3 border-b border-ivory/10 flex items-center justify-between">
               <Link to="/" className="sutra-focus rounded-lg">
@@ -132,8 +133,8 @@ export function AppShell() {
           </div>
         </aside>
 
-        {/* Main Column */}
-        <div className="flex-1 min-w-0 flex flex-col">
+        {/* Floating Main Column */}
+        <div className="flex-1 min-w-0 flex flex-col bg-ivory md:rounded-2xl md:border md:border-border-light md:shadow-sm md:overflow-hidden">
           {/* Top Bar */}
           <header className="sticky top-0 z-30 border-b border-border-light bg-ivory/92 backdrop-blur-md px-4 sm:px-7 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 flex-1 max-w-[460px]">
@@ -273,7 +274,7 @@ export function AppShell() {
           </nav>
 
           {/* Main Workspace Content */}
-          <main className="flex-1 px-4 sm:px-7 py-6">
+          <main key={location.pathname} className="page-enter flex-1 px-4 sm:px-7 py-6">
             <Outlet />
           </main>
         </div>

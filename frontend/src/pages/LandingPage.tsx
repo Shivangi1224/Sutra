@@ -267,8 +267,33 @@ export function LandingPage() {
     { scope: pageRef, dependencies: [prefersReduced] }
   );
 
+  useEffect(() => {
+    const root = pageRef.current;
+    if (!root || prefersReduced) return;
+    const sections = Array.from(root.querySelectorAll("section")).slice(1);
+    sections.forEach((sec, idx) =>
+      sec.classList.add(idx % 2 === 0 ? "reveal-from-right" : "reveal-from-left")
+    );
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+          } else {
+            entry.target.classList.remove("is-visible");
+          }
+        });
+      },
+      { threshold: 0.52 }
+    );
+
+    sections.forEach((sec) => observer.observe(sec));
+    return () => observer.disconnect();
+  }, [prefersReduced]);
+
   return (
-    <div ref={pageRef} className="min-h-screen bg-ivory text-ink selection:bg-zari/30">
+    <div ref={pageRef} className="font-landing min-h-screen bg-ivory text-ink selection:bg-zari/30">
       {/* 1. NAV */}
       <header className="sticky top-0 z-40 border-b border-border-dark bg-midnight/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1240px] items-center justify-between px-5 py-3">
