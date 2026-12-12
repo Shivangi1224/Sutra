@@ -4,7 +4,13 @@ Tests the integrated FastAPI application (Anuj Backend Core + Yash Agentic + Mih
 using FastAPI's in-process TestClient—no separate running server required.
 """
 
+import sys
 import unittest
+from pathlib import Path
+
+ROOT_DIR = str(Path(__file__).resolve().parents[1])
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
 
 try:
     from fastapi.testclient import TestClient
