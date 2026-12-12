@@ -24,6 +24,10 @@ import { api, ApiError, type HsCodeRef, type PortRef } from "../lib/api";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { convertCurrency, formatMoney } from "../lib/fx";
 import { StatusPill, type SemanticTone } from "../components/StatusPill";
+import {
+  ExecutionCostDonut,
+  ShipmentThroughputChart,
+} from "../components/AnalyticsCharts";
 
 const INCOTERMS: Incoterm[] = [
   "FOB",
@@ -373,16 +377,25 @@ export function ExporterHomePage() {
           })}
         </section>
       ) : (
-        <section aria-label="Active shipments" className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-xl font-medium text-ink">
+        <section aria-label="Active shipments" className="space-y-6">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ShipmentThroughputChart shipments={shipments} />
+            <ExecutionCostDonut
+              deterministicPct={state.telemetry.deterministic_pct}
+              totalEvents={state.telemetry.total_events}
+              totalCostUsd={state.telemetry.total_cost_usd}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-ink">
               Active Shipments
             </h2>
             <Link
               to="/app/discover"
-              className="text-xs font-medium text-holding hover:underline"
+              className="shrink-0 whitespace-nowrap text-xs font-medium text-locked hover:underline"
             >
-              Browse Verified LSP Capability Graph →
+              Browse Capability Graph →
             </Link>
           </div>
 
@@ -405,7 +418,7 @@ export function ExporterHomePage() {
               return (
                 <div
                   key={shp.shipment_id}
-                  className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 transition-colors hover:border-border-strong"
+                  className="saas-card flex min-w-0 flex-col justify-between rounded-2xl p-5"
                 >
                   <div>
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -428,7 +441,7 @@ export function ExporterHomePage() {
                       </StatusPill>
                     </div>
 
-                    <div className="mt-4 grid grid-cols-3 gap-3 rounded-xl border border-border bg-paper p-3 text-xs">
+                    <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-border bg-paper p-3 text-xs sm:grid-cols-3">
                       <div>
                         <div className="text-ink-muted">Trade Lane</div>
                         <div className="mt-0.5 font-mono font-semibold text-ink">

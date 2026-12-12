@@ -117,8 +117,8 @@ def match_partners(
     rows = session.exec(
         select(LSPTable).where(LSPTable.service_category == payload.service_category.value)
     ).all()
-    results = [score_lsp_match(row.to_schema(), payload) for row in rows]
-    results.sort(key=lambda r: r.match_score, reverse=True)
+    profiles = [row.to_schema() for row in rows]
+    results = default_orchestrator.matching.match_partners(payload, profiles, top_k=10)
     results = default_orchestrator.nlp.explain_matches(payload, results)
 
     record_event(
@@ -152,8 +152,8 @@ def match_partners_nlp(
     rows = session.exec(
         select(LSPTable).where(LSPTable.service_category == rfq.service_category.value)
     ).all()
-    results = [score_lsp_match(row.to_schema(), rfq) for row in rows]
-    results.sort(key=lambda r: r.match_score, reverse=True)
+    profiles = [row.to_schema() for row in rows]
+    results = default_orchestrator.matching.match_partners(rfq, profiles, top_k=10)
     results = default_orchestrator.nlp.explain_matches(rfq, results, hs_chapter=payload.hs_chapter)
 
     record_event(

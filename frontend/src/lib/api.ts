@@ -265,6 +265,32 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  matchPartnersNlp: (body: {
+    query: string;
+    shipment_id?: string;
+    hs_chapter?: string;
+  }) =>
+    request<{
+      parsed_rfq: {
+        shipment_id: string;
+        origin_locode: string;
+        destination_locode: string;
+        service_category: ServiceCategory;
+        container_type: string;
+        cargo_category: string;
+      };
+      telemetry: {
+        execution_mode: string;
+        model_name: string;
+        estimated_cost_usd: number;
+        rule_hit?: string | null;
+      };
+      matches: PartnerMatchResult[];
+    }>("/api/match/nlp", {
+      method: "POST",
+      body: JSON.stringify({ shipment_id: "SHP-1001", ...body }),
+    }),
+
   listShipmentQuotes: (shipmentId: string) =>
     request<NormalizedQuote[]>(`/api/shipments/${shipmentId}/quotes`),
 

@@ -16,6 +16,7 @@ import type {
 } from "@contracts/frontend_types";
 import { api, type CapabilityCheckResponse } from "../lib/api";
 import { StatusPill } from "../components/StatusPill";
+import { LspVarianceChart } from "../components/AnalyticsCharts";
 
 const HS_CHAPTER_CHIPS = [
   { label: "All HS Chapters", prefix: "" },
@@ -83,6 +84,11 @@ export function DiscoverPage() {
   const [lsps, setLsps] = useState<LSPProfile[]>([]);
   const [capCheck, setCapCheck] = useState<CapabilityCheckResponse | null>(null);
   const [matches, setMatches] = useState<PartnerMatchResult[]>([]);
+  const [nlpMeta, setNlpMeta] = useState<{
+    lane: string;
+    mode: string;
+    model: string;
+  } | null>(null);
   const [hsPrefix, setHsPrefix] = useState("");
   const [category, setCategory] = useState<"" | ServiceCategory>("");
   const [laneIdx, setLaneIdx] = useState(0);
@@ -153,8 +159,20 @@ export function DiscoverPage() {
     e.preventDefault();
     setMatching(true);
     try {
+      const res = await api.matchPartnersNlp({
+        query: nlpQuery,
+        shipment_id: "SHP-1001",
+        hs_chapter: hsPrefix || undefined,
+      });
+      setMatches(res.matches);
+      setNlpMeta({
+        lane: `${res.parsed_rfq.origin_locode} → ${res.parsed_rfq.destination_locode} (${res.parsed_rfq.container_type})`,
+        mode: res.telemetry.execution_mode,
+        model: res.telemetry.model_name,
+      });
+    } catch {
       const parsed = parseNaturalQuery(nlpQuery);
-      const res = await api.matchPartners({
+      const fallback = await api.matchPartners({
         shipment_id: "SHP-1001",
         origin_locode: parsed.origin,
         destination_locode: parsed.destination,
@@ -162,7 +180,8 @@ export function DiscoverPage() {
         container_type: parsed.container,
         cargo_category: parsed.cargo,
       });
-      setMatches(res);
+      setMatches(fallback);
+      setNlpMeta(null);
     } finally {
       setMatching(false);
     }
@@ -252,9 +271,14 @@ export function DiscoverPage() {
         {/* Why-Matched Results */}
         {matches.length > 0 ? (
           <div className="mt-4 rounded-2xl border border-locked-border bg-locked-surface/50 p-4">
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-semibold text-locked">
-                Smart Match Why-Matched Breakdown ({matches.length} scored)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-locked">
+                <span>Smart Match Why-Matched Breakdown ({matches.length} scored)</span>
+                {nlpMeta ? (
+                  <span className="rounded-md border border-locked-border bg-surface px-2 py-0.5 font-mono text-[11px] font-normal text-ink-secondary">
+                    {nlpMeta.lane} · {nlpMeta.mode} ({nlpMeta.model})
+                  </span>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -274,7 +298,7 @@ export function DiscoverPage() {
                     <span className="font-medium text-ink">
                       {m.lsp.company_name}
                     </span>
-                    <span className="font-mono font-semibold text-sighted tabular-nums">
+                    <span className="shrink-0 whitespace-nowrap font-mono font-semibold text-sighted tabular-nums">
                       {m.match_score.toFixed(1)} pts
                     </span>
                   </div>
@@ -377,6 +401,8 @@ export function DiscoverPage() {
         </div>
       </section>
 
+      {lsps.length > 0 ? <LspVarianceChart lsps={lsps} /> : null}
+
       {/* Capability Graph & Disqualification Gate */}
       <section className="grid gap-6 lg:grid-cols-5">
         <div className="rounded-2xl border border-border bg-surface p-5 lg:col-span-3">
@@ -403,43 +429,43 @@ export function DiscoverPage() {
                 aria-label={`Capability graph for ${selectedGraphLsp.company_name}`}
               >
                 {/* Edges from center LSP hub */}
-                <line x1="160" y1="108" x2="340" y2="38" stroke="#323C4E" strokeWidth="1.5" />
-                <line x1="160" y1="108" x2="340" y2="85" stroke="#323C4E" strokeWidth="1.5" />
-                <line x1="160" y1="108" x2="340" y2="132" stroke="#323C4E" strokeWidth="1.5" />
-                <line x1="160" y1="108" x2="340" y2="178" stroke="#323C4E" strokeWidth="1.5" />
+                <line x1="176" y1="108" x2="324" y2="36" stroke="#CBD5E1" strokeWidth="1.5" />
+                <line x1="176" y1="108" x2="324" y2="83" stroke="#CBD5E1" strokeWidth="1.5" />
+                <line x1="176" y1="108" x2="324" y2="130" stroke="#CBD5E1" strokeWidth="1.5" />
+                <line x1="176" y1="108" x2="324" y2="176" stroke="#CBD5E1" strokeWidth="1.5" />
 
                 {/* Hub node */}
-                <rect x="16" y="74" width="160" height="68" rx="10" fill="#171C26" stroke="#E5A024" strokeWidth="1.5" />
-                <text x="96" y="102" textAnchor="middle" fill="#F2F0EA" fontSize="11" fontWeight="600">
-                  {selectedGraphLsp.company_name.slice(0, 22)}
+                <rect x="12" y="74" width="164" height="68" rx="10" fill="#EFF6FF" stroke="#1D4ED8" strokeWidth="1.5" />
+                <text x="94" y="102" textAnchor="middle" fill="#0F172A" fontSize="11" fontWeight="600">
+                  {selectedGraphLsp.company_name.slice(0, 21)}
                 </text>
-                <text x="96" y="122" textAnchor="middle" fill="#E5A024" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                <text x="94" y="122" textAnchor="middle" fill="#1D4ED8" fontSize="10" fontFamily="JetBrains Mono, monospace">
                   {selectedGraphLsp.service_category}
                 </text>
 
                 {/* Target capability nodes */}
-                <rect x="330" y="18" width="290" height="36" rx="8" fill="#11151C" stroke="#232A37" />
-                <text x="344" y="40" fill="#58A6FF" fontSize="10" fontFamily="JetBrains Mono, monospace">
-                  UN/LOCODE: {selectedGraphLsp.supported_locodes.slice(0, 5).join(", ")}
+                <rect x="320" y="18" width="308" height="36" rx="8" fill="#FFFFFF" stroke="#E2E8F0" />
+                <text x="334" y="40" fill="#1D4ED8" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                  UN/LOCODE: {selectedGraphLsp.supported_locodes.slice(0, 4).join(", ")}
                 </text>
 
-                <rect x="330" y="65" width="290" height="36" rx="8" fill="#11151C" stroke="#232A37" />
-                <text x="344" y="87" fill="#22C57E" fontSize="10" fontFamily="JetBrains Mono, monospace">
-                  Lanes: {selectedGraphLsp.trade_lanes.slice(0, 3).join(", ")}
+                <rect x="320" y="65" width="308" height="36" rx="8" fill="#FFFFFF" stroke="#E2E8F0" />
+                <text x="334" y="87" fill="#047857" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                  Lanes: {selectedGraphLsp.trade_lanes.slice(0, 2).join(", ")}
                 </text>
 
-                <rect x="330" y="112" width="290" height="36" rx="8" fill="#11151C" stroke="#232A37" />
-                <text x="344" y="134" fill="#F2F0EA" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                <rect x="320" y="112" width="308" height="36" rx="8" fill="#FFFFFF" stroke="#E2E8F0" />
+                <text x="334" y="134" fill="#0F172A" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
                   HS Track:{" "}
                   {Object.entries(selectedGraphLsp.hs_track_records)
-                    .slice(0, 3)
+                    .slice(0, 2)
                     .map(([hs, cnt]) => `HS${hs}(${cnt})`)
                     .join(" · ")}
                 </text>
 
-                <rect x="330" y="158" width="290" height="36" rx="8" fill="#11151C" stroke="#232A37" />
-                <text x="344" y="180" fill="#D1BFA0" fontSize="10" fontFamily="JetBrains Mono, monospace">
-                  Certs: {selectedGraphLsp.certifications.join(" · ")}
+                <rect x="320" y="158" width="308" height="36" rx="8" fill="#FFFFFF" stroke="#E2E8F0" />
+                <text x="334" y="180" fill="#B45309" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+                  Certs: {selectedGraphLsp.certifications.slice(0, 3).join(" · ")}
                 </text>
               </svg>
             </div>

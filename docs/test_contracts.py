@@ -1,7 +1,13 @@
 """Contract and invariant test suite owned by Orchestrator (@mihirkamat03)."""
 
+import sys
 import unittest
+from pathlib import Path
 from pydantic import ValidationError
+
+ROOT_DIR = str(Path(__file__).resolve().parents[1])
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
 
 from backend.core.state_machine import validate_transition
 from backend.schemas import (
