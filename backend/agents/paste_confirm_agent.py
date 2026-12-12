@@ -3,7 +3,7 @@
 import re
 from typing import Any, Dict, List, Tuple
 
-from backend.agents.llm_client import LLMUnavailableError, call_fast_llm_json
+from backend.agents.llm_client import LLMUnavailableError, call_fast_llm_json, get_last_model_used
 from backend.bus.event_bus import AgentEventBus, default_bus
 from backend.schemas.agent_bus import CostTelemetry
 from backend.schemas.common import ExecutionMode, ShipmentStatus
@@ -98,7 +98,7 @@ class PasteConfirmAgent:
                     low_confidence.append(k)
                 telemetry = CostTelemetry(
                     execution_mode=ExecutionMode.LLM_FAST,
-                    model_name="qwen2.5:7b",
+                    model_name=get_last_model_used(),
                     tokens_in=tin,
                     tokens_out=tout,
                     estimated_cost_usd=cost,

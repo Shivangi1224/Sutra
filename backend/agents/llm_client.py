@@ -16,6 +16,11 @@ FLASH_INPUT_COST_PER_M = 0.075
 FLASH_OUTPUT_COST_PER_M = 0.30
 
 _EMBED_CACHE: Dict[str, List[float]] = {}
+_LAST_MODEL_USED: str = "ollama:qwen2.5:7b"
+
+
+def get_last_model_used() -> str:
+    return _LAST_MODEL_USED
 
 
 def _call_ollama_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any], int, int, float, str]:
@@ -26,6 +31,7 @@ def _call_ollama_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any
         "model": model,
         "format": "json",
         "stream": False,
+        "keep_alive": "30m",
         "options": {"temperature": 0.0},
         "messages": [
             {"role": "system", "content": system_prompt},
@@ -77,12 +83,15 @@ def _call_gemini_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any
 
 def call_fast_llm_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any], int, int, float]:
     """Try local Ollama (qwen2.5:7b) first; fall back to Gemini or raise LLMUnavailableError."""
+    global _LAST_MODEL_USED
     try:
-        parsed, tin, tout, cost, _ = _call_ollama_json(system_prompt, user_text)
+        parsed, tin, tout, cost, used_model = _call_ollama_json(system_prompt, user_text)
+        _LAST_MODEL_USED = used_model
         return parsed, tin, tout, cost
     except Exception:
         try:
-            parsed, tin, tout, cost, _ = _call_gemini_json(system_prompt, user_text)
+            parsed, tin, tout, cost, used_model = _call_gemini_json(system_prompt, user_text)
+            _LAST_MODEL_USED = used_model
             return parsed, tin, tout, cost
         except Exception as exc:
             raise LLMUnavailableError(f"Ollama and cloud LLM unavailable: {exc}") from exc

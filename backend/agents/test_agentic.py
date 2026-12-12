@@ -344,3 +344,58 @@ def test_semantic_cargo_matching_and_live_fx() -> None:
     assert fx_table[Currency.USD] > 50.0
     assert fx_table[Currency.EUR] > fx_table[Currency.USD]
 
+
+def test_adversarial_edge_cases_and_guardrails() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+
+    # 1. "cold chain" must NOT match "cha" -> customs_broker
+    rfq, _ = orch.nlp.parse_intent_to_rfq(
+        "Need cold chain freight forwarder from JNPT to Hamburg",
+        default_shipment_id="SHP-1001",
+    )
+    assert rfq.service_category == ServiceCategory.FREIGHT_FORWARDER
+
+    # 2. IngestionWorkflowAgent must parse SHP-1001 (single-hyphen ID)
+    wa = orch.ingestion.ingest(
+        ChannelIngestRequest(
+            company_id="LSP-CHA-INNSA-01",
+            channel=ChannelType.WHATSAPP,
+            raw_text="SHP-1001 LEO granted at JNPT",
+        )
+    )
+    assert wa["parsed"]["shipment_id"] == "SHP-1001"
+    assert wa["parsed"]["target_status"] == ShipmentStatus.LEO_GRANTED.value
+
+    # 3. Empty channels list in dispatch_one_click_rfq must not raise IndexError
+    shipment = _sample_shipment()
+    lsp = LSPProfile(
+        lsp_id="LSP-1",
+        company_name="Maersk Line",
+        service_category=ServiceCategory.FREIGHT_FORWARDER,
+        supported_locodes=["INNSA"],
+        trade_lanes=["INNSA-DEHAM"],
+        cargo_specialties=["Textiles"],
+        avg_sla_score=92.0,
+        on_time_rate=0.95,
+        preferred_channel=ChannelType.EMAIL,
+    )
+    receipts = orch.dispatcher.dispatch_one_click_rfq(shipment, [lsp], channels=[])
+    assert len(receipts) == 1
+
+    # 4. Missing mandatory docs blocks CUSTOMS_FILED
+    shipment.status = ShipmentStatus.BOOKED
+    shipment.available_docs = ["commercial_invoice"]  # missing packing_list
+    ok, reason, ticket = orch.coordinator.apply_milestone(
+        shipment,
+        MilestoneUpdateRequest(
+            shipment_id=shipment.shipment_id,
+            target_status=ShipmentStatus.CUSTOMS_FILED,
+            actor_role=ServiceCategory.CUSTOMS_BROKER,
+            source_channel=ChannelType.XPORTPRO,
+        ),
+    )
+    assert ok is False
+    assert "packing_list" in reason
+    assert ticket is not None
+
