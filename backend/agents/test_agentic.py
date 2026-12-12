@@ -1,0 +1,181 @@
+"""Real-data unit tests for code-first agents, Softlink adapters, and Event Bus."""
+
+from backend.adapters.channel_samples import (
+    SAMPLE_EMAIL_FORWARDER_QUOTE,
+    SAMPLE_LOGISYS_WEBHOOK,
+    SAMPLE_WHATSAPP_CHA_LEO,
+)
+from backend.adapters.logisys_adapter import export_shipment_to_logisys, export_shipment_to_logisys_csv
+from backend.agents.orchestrator import AgenticOrchestrator
+from backend.bus.event_bus import AgentEventBus
+from backend.schemas.agent_bus import ChannelIngestRequest
+from backend.schemas.common import ChannelType, Currency, Incoterm, ServiceCategory, ShipmentStatus
+from backend.schemas.lsp import LSPProfile, RFQDispatchRequest
+from backend.schemas.shipment import CargoItem, DocumentCheckRequest, MilestoneUpdateRequest, ShipmentRecord
+
+
+def _sample_shipment() -> ShipmentRecord:
+    return ShipmentRecord(
+        shipment_id="SHP-2026-001",
+        exporter_name="Tiruppur Cotton Exports Pvt Ltd",
+        origin_locode="INNSA",
+        destination_locode="DEHAM",
+        incoterm=Incoterm.FOB,
+        currency=Currency.USD,
+        container_type="40HC",
+        items=[
+            CargoItem(
+                description="100% Cotton Knitted T-Shirts",
+                hs_code="610910",
+                quantity=5000,
+                cartons=100,
+                net_weight_kg=1200.0,
+                gross_weight_kg=1320.0,
+                unit_price=4.50,
+                line_total=22500.0,
+            )
+        ],
+        invoice_total=22500.0,
+        status=ShipmentStatus.CUSTOMS_FILED,
+        available_docs=["commercial_invoice", "packing_list", "shipping_bill"],
+    )
+
+
+def test_deterministic_whatsapp_and_email_ingestion_costs_zero() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+
+    wa_res = orch.ingestion.ingest(ChannelIngestRequest(**SAMPLE_WHATSAPP_CHA_LEO))
+    assert wa_res["kind"] == "milestone"
+    assert wa_res["parsed"]["target_status"] == ShipmentStatus.LEO_GRANTED.value
+    assert wa_res["telemetry"].estimated_cost_usd == 0.0
+
+    email_res = orch.ingestion.ingest(ChannelIngestRequest(**SAMPLE_EMAIL_FORWARDER_QUOTE))
+    assert email_res["kind"] == "quote"
+    assert email_res["parsed"]["freight_amount"] == 1850.0
+    assert email_res["parsed"]["local_charges"] == 320.0
+    assert email_res["telemetry"].estimated_cost_usd == 0.0
+
+    summary = bus.telemetry_summary()
+    assert summary["deterministic_pct"] == 100.0
+    assert summary["total_cost_usd"] == 0.0
+
+
+def test_logisys_roundtrip_export_and_webhook() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+    shipment = _sample_shipment()
+
+    logisys_json = export_shipment_to_logisys(shipment)
+    assert logisys_json["Routing"]["POL"] == "INNSA"
+    assert logisys_json["Routing"]["POD"] == "DEHAM"
+    assert "610910" in logisys_json["CargoSummary"]["HSCodes"]
+
+    csv_out = export_shipment_to_logisys_csv(shipment)
+    assert "SHP-2026-001" in csv_out
+
+    res = orch.ingestion.ingest(ChannelIngestRequest(**SAMPLE_LOGISYS_WEBHOOK))
+    assert res["parsed"]["target_status"] == ShipmentStatus.VESSEL_SAILED
+
+
+def test_fsm_blocks_illegal_transition_and_creates_ticket() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+    shipment = _sample_shipment()  # Currently CUSTOMS_FILED
+
+    # Illegal jump directly to VESSEL_SAILED without LEO_GRANTED & GATE_IN
+    ok, reason, ticket = orch.coordinator.apply_milestone(
+        shipment,
+        MilestoneUpdateRequest(
+            shipment_id=shipment.shipment_id,
+            target_status=ShipmentStatus.VESSEL_SAILED,
+            actor_role=ServiceCategory.FREIGHT_FORWARDER,
+            source_channel=ChannelType.LOGISYS_WEBHOOK,
+        ),
+    )
+    assert ok is False
+    assert "Illegal transition" in reason
+    assert ticket is not None
+    assert len(bus.get_tickets(shipment.shipment_id)) == 1
+
+
+def test_document_gatekeeper_catches_weight_and_carton_mismatch() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+    shipment = _sample_shipment()
+
+    ok, discrepancies, ticket = orch.gatekeeper.verify_document(
+        shipment,
+        DocumentCheckRequest(
+            shipment_id=shipment.shipment_id,
+            doc_type="packing_list",
+            hs_codes=["610910"],
+            total_cartons=95,  # Mismatch: expected 100
+            net_weight_kg=1200.0,
+            gross_weight_kg=1300.0,
+            invoice_total=22500.0,
+        ),
+    )
+    assert ok is False
+    assert any("Carton mismatch" in d for d in discrepancies)
+    assert ticket is not None
+
+
+def test_smart_matching_and_quote_normalization() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+
+    lsps = [
+        LSPProfile(
+            lsp_id="LSP-FWD-MUM-01",
+            company_name="Seaways Global Logistics Pvt Ltd",
+            service_category=ServiceCategory.FREIGHT_FORWARDER,
+            supported_locodes=["INNSA", "INMUN", "DEHAM"],
+            trade_lanes=["INNSA-DEHAM"],
+            cargo_specialties=["Textiles", "General Cargo"],
+            certifications=["FIATA", "AEO"],
+            avg_sla_score=94.0,
+            on_time_rate=0.96,
+            preferred_channel=ChannelType.LOGISYS_WEBHOOK,
+        ),
+        LSPProfile(
+            lsp_id="LSP-CHA-INNSA-01",
+            company_name="Apex Customs & Clearance",
+            service_category=ServiceCategory.CUSTOMS_BROKER,
+            supported_locodes=["INNSA"],
+            trade_lanes=["INNSA-DEHAM"],
+            cargo_specialties=["Textiles"],
+            certifications=["AEO"],
+            avg_sla_score=91.0,
+            on_time_rate=0.93,
+            preferred_channel=ChannelType.WHATSAPP,
+        ),
+    ]
+
+    matches = orch.matching.match_partners(
+        RFQDispatchRequest(
+            shipment_id="SHP-2026-001",
+            origin_locode="INNSA",
+            destination_locode="DEHAM",
+            service_category=ServiceCategory.FREIGHT_FORWARDER,
+            container_type="40HC",
+            cargo_category="Textiles",
+        ),
+        lsps,
+    )
+    assert len(matches) == 1
+    assert matches[0].lsp.lsp_id == "LSP-FWD-MUM-01"
+
+    quote = orch.matching.normalize_quote(
+        shipment_id="SHP-2026-001",
+        lsp_id="LSP-FWD-MUM-01",
+        lsp_name="Seaways Global Logistics Pvt Ltd",
+        source_channel=ChannelType.EMAIL,
+        original_currency=Currency.USD,
+        freight_amount=1850.0,
+        local_charges=320.0,
+        transit_days=22,
+    )
+    assert quote.total_original == 2170.0
+    assert quote.total_usd == 2170.0
+    assert quote.total_inr == 183365.0
