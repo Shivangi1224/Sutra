@@ -1,0 +1,322 @@
+import React, { useState } from "react";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import {
+  Bell,
+  ChevronDown,
+  FileText,
+  Home,
+  Package,
+  Plug,
+  Scale,
+  Search,
+  Settings,
+  Users,
+  X,
+} from "lucide-react";
+import { BrandLogo } from "./BrandLogo";
+import { NewShipmentDialog } from "./NewShipmentDialog";
+import { RequestQuotesDialog } from "./RequestQuotesDialog";
+import { useWorkspace } from "../context/WorkspaceContext";
+import { CURRENCY_META } from "../data/seed";
+import type { Currency } from "../types/sutra";
+
+const NAV_ITEMS = [
+  { to: "/app", label: "Home", icon: Home, end: true },
+  { to: "/app/shipments/SHP-1001", label: "Shipments", icon: Package, badge: 1 },
+  { to: "/app/directory", label: "Partner directory", icon: Users },
+  { to: "/app/quotes", label: "Quotes", icon: Scale, badge: 2 },
+  { to: "/app/documents", label: "Documents", icon: FileText },
+  { to: "/app/connections", label: "Connections", icon: Plug },
+];
+
+export function AppShell() {
+  const navigate = useNavigate();
+  const {
+    currency,
+    setCurrency,
+    tickets,
+    toast,
+    clearToast,
+    backendLive,
+  } = useWorkspace();
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const openTickets = tickets.filter((t) => t.status === "open");
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return;
+    if (q.includes("shp") || q.includes("1001") || q.includes("6109")) {
+      navigate("/app/shipments/SHP-1001");
+    } else if (q.includes("doc") || q.includes("invoice") || q.includes("4850")) {
+      navigate("/app/documents");
+    } else if (q.includes("quote") || q.includes("freight") || q.includes("mumbai")) {
+      navigate("/app/quotes");
+    } else {
+      navigate("/app/directory");
+    }
+  };
+
+  return (
+    <Tooltip.Provider delayDuration={250}>
+      <div className="min-h-screen flex bg-ivory text-ink">
+        {/* Midnight Left Sidebar */}
+        <aside className="hidden md:flex md:w-[236px] md:shrink-0 flex-col justify-between bg-midnight-grid text-ivory border-r border-ivory/10">
+          <div>
+            <div className="px-4 pt-4 pb-3 border-b border-ivory/10 flex items-center justify-between">
+              <Link to="/" className="sutra-focus rounded-lg">
+                <BrandLogo variant="lockup" height={25} />
+              </Link>
+            </div>
+
+            <nav className="px-3 py-4 space-y-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    className={({ isActive }) =>
+                      `sutra-focus flex items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors ${
+                        isActive
+                          ? "bg-ink-elevated text-ivory border border-ivory/12"
+                          : "text-ivory/70 hover:bg-ink/70 hover:text-ivory"
+                      }`
+                    }
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="h-4 w-4 text-ivory/75" />
+                      {item.label}
+                    </span>
+                    {item.badge !== undefined && (
+                      <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-zari px-1.5 font-mono text-[11px] font-bold text-ink">
+                        {item.badge}
+                      </span>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="px-3 pb-4 space-y-2 border-t border-ivory/10 pt-3">
+            <NavLink
+              to="/app/settings"
+              className={({ isActive }) =>
+                `sutra-focus flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors ${
+                  isActive
+                    ? "bg-ink-elevated text-ivory"
+                    : "text-ivory/70 hover:bg-ink/70 hover:text-ivory"
+                }`
+              }
+            >
+              <Settings className="h-4 w-4" />
+              Settings
+            </NavLink>
+
+            <div className="rounded-xl border border-ivory/10 bg-ink/80 px-3 py-2.5 flex items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zari text-xs font-bold text-ink">
+                AT
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-ivory truncate">ABC Textiles</p>
+                <p className="text-[10.5px] text-muted-dark truncate">
+                  Exporter · Pune · {CURRENCY_META[currency].chip}
+                </p>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Column */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Top Bar */}
+          <header className="sticky top-0 z-30 border-b border-border-light bg-ivory/92 backdrop-blur-md px-4 sm:px-7 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 flex-1 max-w-[460px]">
+              <Link to="/" className="md:hidden shrink-0">
+                <BrandLogo variant="mark" height={24} />
+              </Link>
+              <form onSubmit={handleSearchSubmit} className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-light" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search shipments, partners, HS codes"
+                  className="sutra-focus w-full rounded-xl border border-border-light bg-white pl-9 pr-3 py-2 text-xs text-ink placeholder:text-muted-light"
+                />
+              </form>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {/* Currency dropdown */}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button
+                    type="button"
+                    className="sutra-press sutra-focus inline-flex items-center gap-1.5 rounded-xl border border-border-light bg-white px-3 py-1.5 font-mono text-xs font-semibold text-ink hover:bg-ivory-surface"
+                  >
+                    {CURRENCY_META[currency].chip}
+                    <ChevronDown className="h-3 w-3 text-muted-light" />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    align="end"
+                    sideOffset={6}
+                    className="z-50 min-w-[140px] rounded-xl border border-border-light bg-white p-1 shadow-xl"
+                  >
+                    {(["INR", "USD", "EUR", "AED"] as Currency[]).map((c) => (
+                      <DropdownMenu.Item
+                        key={c}
+                        onSelect={() => void setCurrency(c)}
+                        className="flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 font-mono text-xs font-medium text-ink outline-none hover:bg-ivory"
+                      >
+                        <span>{CURRENCY_META[c].chip}</span>
+                        {currency === c && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-verified" />
+                        )}
+                      </DropdownMenu.Item>
+                    ))}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+
+              {/* Bell */}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Notifications"
+                    className="sutra-press sutra-focus relative flex h-9 w-9 items-center justify-center rounded-xl border border-border-light bg-white text-ink hover:bg-ivory-surface"
+                  >
+                    <Bell className="h-4 w-4" />
+                    {openTickets.length > 0 && (
+                      <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-conflict" />
+                    )}
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    align="end"
+                    sideOffset={6}
+                    className="z-50 w-[300px] rounded-2xl border border-border-light bg-white p-3 shadow-xl"
+                  >
+                    <div className="flex items-center justify-between pb-2 border-b border-border-light">
+                      <span className="text-xs font-bold text-ink">
+                        Coordination tickets
+                      </span>
+                      <span className="font-mono text-[11px] text-muted-light">
+                        {openTickets.length} open
+                      </span>
+                    </div>
+                    <div className="mt-2 space-y-2">
+                      {tickets.slice(0, 3).map((t) => (
+                        <DropdownMenu.Item
+                          key={t.ticket_id}
+                          onSelect={() => navigate("/app/shipments/SHP-1001")}
+                          className="block cursor-pointer rounded-xl border border-border-light bg-ivory-surface p-2.5 outline-none hover:border-ink/30"
+                        >
+                          <p className="text-xs font-bold text-ink">{t.title}</p>
+                          <p className="mt-0.5 text-[11px] text-muted-light">
+                            {t.description}
+                          </p>
+                        </DropdownMenu.Item>
+                      ))}
+                    </div>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+
+              {/* Anita's avatar */}
+              <Tooltip.Root>
+                <Tooltip.Trigger asChild>
+                  <Link
+                    to="/app/settings"
+                    className="sutra-focus flex h-9 w-9 items-center justify-center rounded-full bg-ink font-mono text-xs font-bold text-ivory"
+                  >
+                    AM
+                  </Link>
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                  <Tooltip.Content
+                    sideOffset={6}
+                    className="z-50 rounded-lg bg-ink px-2.5 py-1.5 text-[11px] text-ivory shadow-md"
+                  >
+                    Anita · ABC Textiles ({backendLive ? "API connected" : "Seed mode"})
+                  </Tooltip.Content>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+            </div>
+          </header>
+
+          {/* Mobile quick nav */}
+          <nav className="md:hidden flex items-center gap-1.5 overflow-x-auto border-b border-border-light bg-white px-4 py-2">
+            {NAV_ITEMS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                    isActive ? "bg-ink text-ivory" : "text-muted-light"
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+
+          {/* Main Workspace Content */}
+          <main className="flex-1 px-4 sm:px-7 py-6">
+            <Outlet />
+          </main>
+        </div>
+
+        {/* Shared Dialogs */}
+        <RequestQuotesDialog />
+        <NewShipmentDialog />
+
+        {/* Live Toast */}
+        {toast && (
+          <div className="fixed bottom-5 right-5 z-50 max-w-[360px] rounded-2xl border border-ivory/15 bg-midnight p-4 text-ivory shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <span
+                  className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+                    toast.tone === "verified"
+                      ? "bg-verified"
+                      : toast.tone === "conflict"
+                      ? "bg-conflict"
+                      : toast.tone === "lens"
+                      ? "bg-lens"
+                      : "bg-zari"
+                  }`}
+                />
+                <div>
+                  <p className="text-xs font-bold text-ivory">{toast.title}</p>
+                  {toast.detail && (
+                    <p className="mt-0.5 text-[11px] text-muted-dark">{toast.detail}</p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={clearToast}
+                aria-label="Dismiss notification"
+                className="text-muted-dark hover:text-ivory"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Tooltip.Provider>
+  );
+}
