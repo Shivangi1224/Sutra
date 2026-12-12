@@ -1,6 +1,6 @@
-"""Seed shipments, quotes, workflow mappings, agent events, and coordination tickets."""
+"""Seed shipments (including SHP-1001 demo spine), quotes, mappings, conflicts, docs, events, and tickets."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import List
 
 from backend.data.trade_reference import convert_currency
@@ -12,9 +12,12 @@ from backend.schemas.agent_bus import (
 )
 from backend.schemas.common import (
     ChannelType,
+    ConflictStatus,
     Currency,
+    DocumentSightStatus,
     ExecutionMode,
     Incoterm,
+    LensRole,
     ServiceCategory,
     ShipmentStatus,
     TicketSeverity,
@@ -22,9 +25,47 @@ from backend.schemas.common import (
 )
 from backend.schemas.lsp import NormalizedQuote
 from backend.schemas.shipment import CargoItem, ShipmentRecord
+from backend.schemas.sutra import DocumentSightReceipt, QuantityConflict
 
 
 SEED_SHIPMENTS: List[ShipmentRecord] = [
+    # Demo spine from FINAL_README.md: SHP-1001
+    ShipmentRecord(
+        shipment_id="SHP-1001",
+        exporter_name="ABC Textiles, Pune",
+        origin_locode="INNSA",
+        destination_locode="AEJEA",
+        incoterm=Incoterm.FOB,
+        currency=Currency.USD,
+        container_type="20GP",
+        items=[
+            CargoItem(
+                description="100% Cotton Knitted T-Shirts (Export Assortment)",
+                hs_code="61091000",
+                quantity=1000,
+                cartons=20,
+                net_weight_kg=250.0,
+                gross_weight_kg=265.0,
+                unit_price=8.50,
+                line_total=8500.0,
+            ),
+        ],
+        invoice_total=8500.0,
+        required_services=[
+            ServiceCategory.FREIGHT_FORWARDER,
+            ServiceCategory.CUSTOMS_BROKER,
+            ServiceCategory.TRANSPORTER,
+            ServiceCategory.WAREHOUSE,
+        ],
+        status=ShipmentStatus.CARTING,
+        available_docs=["commercial_invoice", "packing_list"],
+        assigned_lsps={
+            "freight_forwarder": "LSP-FF-001",
+            "customs_broker": "LSP-CHA-001",
+            "transporter": "LSP-TR-001",
+            "warehouse": "LSP-WH-001",
+        },
+    ),
     ShipmentRecord(
         shipment_id="SHP-2026-001",
         exporter_name="Tiruppur Knitwear Exports Pvt Ltd",
@@ -194,6 +235,34 @@ def _make_quote(
 
 SEED_QUOTES: List[NormalizedQuote] = [
     _make_quote(
+        quote_id="QT-1001-A",
+        shipment_id="SHP-1001",
+        lsp_id="LSP-FF-001",
+        lsp_name="Mumbai Freight Solutions Pvt Ltd",
+        source_channel=ChannelType.LOGISYS_WEBHOOK,
+        original_currency=Currency.USD,
+        freight_amount=650.0,
+        local_charges=190.0,
+        customs_fee=95.0,
+        transit_days=5,
+        valid_days=14,
+        notes="Nhava Sheva -> Jebel Ali direct feeder; itemized THC, BL fee & 14 free detention days",
+    ),
+    _make_quote(
+        quote_id="QT-1001-B",
+        shipment_id="SHP-1001",
+        lsp_id="LSP-FF-005",
+        lsp_name="Kaveri Ocean & Air Express",
+        source_channel=ChannelType.WHATSAPP,
+        original_currency=Currency.AED,
+        freight_amount=2250.0,
+        local_charges=890.0,
+        customs_fee=410.0,
+        transit_days=6,
+        valid_days=7,
+        notes="WhatsApp quote; destination THC excluded",
+    ),
+    _make_quote(
         quote_id="QT-2026-001",
         shipment_id="SHP-2026-001",
         lsp_id="LSP-FF-002",
@@ -211,7 +280,7 @@ SEED_QUOTES: List[NormalizedQuote] = [
         quote_id="QT-2026-002",
         shipment_id="SHP-2026-001",
         lsp_id="LSP-FF-001",
-        lsp_name="Sahyadri Global Forwarding Pvt Ltd",
+        lsp_name="Mumbai Freight Solutions Pvt Ltd",
         source_channel=ChannelType.LOGISYS_WEBHOOK,
         original_currency=Currency.EUR,
         freight_amount=1980.0,
@@ -255,7 +324,7 @@ SEED_QUOTES: List[NormalizedQuote] = [
 SEED_WORKFLOW_MAPPINGS: List[CompanyWorkflowMapping] = [
     CompanyWorkflowMapping(
         company_id="LSP-FF-001",
-        company_name="Sahyadri Global Forwarding Pvt Ltd",
+        company_name="Mumbai Freight Solutions Pvt Ltd",
         channel=ChannelType.LOGISYS_WEBHOOK,
         header_map={
             "job_no": "shipment_id",
@@ -277,7 +346,7 @@ SEED_WORKFLOW_MAPPINGS: List[CompanyWorkflowMapping] = [
     ),
     CompanyWorkflowMapping(
         company_id="LSP-TR-001",
-        company_name="Deccan Container Haulage Pvt Ltd",
+        company_name="Western Road Cargo Pvt Ltd",
         channel=ChannelType.WHATSAPP,
         header_map={},
         milestone_aliases={
@@ -296,14 +365,55 @@ SEED_WORKFLOW_MAPPINGS: List[CompanyWorkflowMapping] = [
 ]
 
 
+SEED_CONFLICTS: List[QuantityConflict] = [
+    QuantityConflict(
+        conflict_id="CNF-1001-01",
+        shipment_id="SHP-1001",
+        field_name="carton_count",
+        value_a=20,
+        author_a="Western Road Cargo (Driver: Ramesh)",
+        value_b=18,
+        author_b="SafeStore CFS Nhava Sheva (Gate Clerk)",
+        status=ConflictStatus.OPEN,
+    ),
+]
+
+
+SEED_SIGHT_RECEIPTS: List[DocumentSightReceipt] = [
+    DocumentSightReceipt(
+        doc_id="DOC-1001-INV",
+        shipment_id="SHP-1001",
+        doc_type="commercial_invoice",
+        version=1,
+        sight_status=DocumentSightStatus.SHARED,
+        shared_with_roles=[LensRole.EXPORTER, LensRole.CUSTOMS_BROKER, LensRole.FREIGHT_FORWARDER],
+    ),
+    DocumentSightReceipt(
+        doc_id="DOC-1001-PKL",
+        shipment_id="SHP-1001",
+        doc_type="packing_list",
+        version=1,
+        sight_status=DocumentSightStatus.SIGHTED,
+        shared_with_roles=[
+            LensRole.EXPORTER,
+            LensRole.CUSTOMS_BROKER,
+            LensRole.FREIGHT_FORWARDER,
+            LensRole.WAREHOUSE,
+        ],
+        sighted_by="Meera (Global Customs Assist)",
+        sighted_at=datetime.now(timezone.utc),
+    ),
+]
+
+
 SEED_EVENTS: List[AgentEvent] = [
     AgentEvent(
         event_id="EVT-2026-0001",
         event_type="SHIPMENT_CREATED",
         source_agent="xportpro-workspace",
         target_agent="partner-matcher-agent",
-        shipment_id="SHP-2026-001",
-        payload={"origin": "INMAA", "destination": "DEHAM", "incoterm": "FOB"},
+        shipment_id="SHP-1001",
+        payload={"origin": "INNSA", "destination": "AEJEA", "incoterm": "FOB"},
         telemetry=CostTelemetry(
             execution_mode=ExecutionMode.DETERMINISTIC,
             model_name="none",
@@ -315,6 +425,22 @@ SEED_EVENTS: List[AgentEvent] = [
     ),
     AgentEvent(
         event_id="EVT-2026-0002",
+        event_type="CONFLICT_DETECTED",
+        source_agent="conflict-radar",
+        target_agent="exporter-workspace",
+        shipment_id="SHP-1001",
+        payload={"conflict_id": "CNF-1001-01", "field": "carton_count", "pickup": 20, "warehouse": 18},
+        telemetry=CostTelemetry(
+            execution_mode=ExecutionMode.DETERMINISTIC,
+            model_name="none",
+            tokens_in=0,
+            tokens_out=0,
+            estimated_cost_usd=0.0,
+            rule_hit="quantity_conflict_radar",
+        ),
+    ),
+    AgentEvent(
+        event_id="EVT-2026-0003",
         event_type="MILESTONE_UPDATED",
         source_agent="logisys-webhook-adapter",
         target_agent="milestone-coordinator",
@@ -330,7 +456,7 @@ SEED_EVENTS: List[AgentEvent] = [
         ),
     ),
     AgentEvent(
-        event_id="EVT-2026-0003",
+        event_id="EVT-2026-0004",
         event_type="QUOTE_NORMALIZED",
         source_agent="whatsapp-ingestor",
         target_agent="quote-comparator",
@@ -338,7 +464,7 @@ SEED_EVENTS: List[AgentEvent] = [
         payload={"lsp_id": "LSP-FF-005", "currency": "AED", "total_usd": 1083.62},
         telemetry=CostTelemetry(
             execution_mode=ExecutionMode.LLM_FAST,
-            model_name="gemini-2.5-flash",
+            model_name="qwen2.5:7b",
             tokens_in=420,
             tokens_out=110,
             estimated_cost_usd=0.0006,
@@ -349,6 +475,24 @@ SEED_EVENTS: List[AgentEvent] = [
 
 
 SEED_TICKETS: List[CoordinationTicket] = [
+    CoordinationTicket(
+        ticket_id="TKT-1001-01",
+        shipment_id="SHP-1001",
+        title="Carton count conflict: Driver 20 vs CFS 18",
+        description="Conflict CNF-1001-01 opened. Western Road Cargo tallied 20 cartons; SafeStore CFS logged 18 cartons. Customs filing paused until resolved.",
+        created_by_agent="conflict-radar",
+        assigned_to_agent="LSP-WH-001",
+        severity=TicketSeverity.BLOCKING,
+        status=TicketStatus.OPEN,
+        telemetry=CostTelemetry(
+            execution_mode=ExecutionMode.DETERMINISTIC,
+            model_name="none",
+            tokens_in=0,
+            tokens_out=0,
+            estimated_cost_usd=0.0,
+            rule_hit="quantity_conflict_radar",
+        ),
+    ),
     CoordinationTicket(
         ticket_id="TKT-2026-0001",
         shipment_id="SHP-2026-001",
