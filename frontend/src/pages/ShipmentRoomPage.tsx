@@ -1,0 +1,553 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import * as Tabs from "@radix-ui/react-tabs";
+import { motion } from "motion/react";
+import {
+  AlertTriangle,
+  Check,
+  Clock,
+  Eye,
+  FileText,
+  Globe,
+  Lock,
+  MessageSquare,
+  Plus,
+  Send,
+} from "lucide-react";
+import { DriverPhoneFlow } from "../components/DriverPhoneFlow";
+import { useWorkspace } from "../context/WorkspaceContext";
+
+type RoomLens = "exporter" | "transporter" | "customs_broker" | "admin";
+
+export function ShipmentRoomPage() {
+  const { shipmentId = "SHP-1001" } = useParams();
+  const {
+    shipments,
+    batonChairs,
+    acceptBaton,
+    milestones,
+    conflicts,
+    isDispatchFrozen,
+    requestRecount,
+    resolveConflict,
+    reverseClock,
+    documents,
+  } = useWorkspace();
+
+  const [lens, setLens] = useState<RoomLens>("exporter");
+  const [ticketExpanded, setTicketExpanded] = useState(false);
+
+  const shipment =
+    shipments.find((s) => s.shipment_id === shipmentId) ?? shipments[0];
+  const openConflict = conflicts[0];
+  const acceptedCount = batonChairs.filter((c) => c.status === "accepted").length;
+
+  const isPriceHidden = lens === "transporter";
+  const customsChair = batonChairs.find((c) => c.role === "customs_broker");
+  const customsAccepted = customsChair?.status === "accepted";
+
+  return (
+    <div className="mx-auto max-w-[1160px] space-y-5">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <p className="font-mono text-xs text-muted-light">
+            Shipments / {shipment.shipment_id}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-4xl leading-none text-ink tracking-tight">
+              {shipment.shipment_id}
+            </h1>
+            <span className="rounded-md border border-border-light bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-ink">
+              {shipment.incoterm}
+            </span>
+            <span className="rounded-full bg-zari/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#9B6B08]">
+              {shipment.stage_label ?? "Received at CFS"}
+            </span>
+            {isDispatchFrozen && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF0EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#C94435]">
+                <AlertTriangle className="h-3 w-3" />
+                1 conflict
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 text-xs text-muted-light">
+            {shipment.exporter_name} → {shipment.destination_name ?? shipment.destination_locode} ·{" "}
+            {shipment.items[0]?.description} · {shipment.items[0]?.cartons} cartons ·{" "}
+            {shipment.items[0]?.gross_weight_kg} kg ·{" "}
+            <span className="font-mono">HS {shipment.items[0]?.hs_code}</span>
+          </p>
+        </div>
+
+        {/* Lens Switcher (Radix Tabs) */}
+        <div className="flex flex-col items-start lg:items-end gap-1">
+          <span className="text-[11px] text-muted-light">Viewing as</span>
+          <Tabs.Root value={lens} onValueChange={(v) => setLens(v as RoomLens)}>
+            <Tabs.List className="inline-flex flex-wrap rounded-xl border border-border-light bg-white p-1 gap-1">
+              {[
+                { id: "exporter", label: "Exporter" },
+                { id: "transporter", label: "Transporter phone" },
+                { id: "customs_broker", label: "Customs agent" },
+                { id: "admin", label: "Admin" },
+              ].map((t) => (
+                <Tabs.Trigger
+                  key={t.id}
+                  value={t.id}
+                  className="sutra-press rounded-lg px-3 py-1.5 text-xs font-semibold text-ink transition-colors data-[state=active]:bg-ink data-[state=active]:text-ivory"
+                >
+                  {t.label}
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+          </Tabs.Root>
+        </div>
+      </div>
+
+      {/* Conflict Banner */}
+      {isDispatchFrozen && openConflict ? (
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-2xl border border-conflict/35 bg-[#FFF4F2] px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-conflict text-white">
+              <Lock className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-[#B93829]">
+                Dispatch is frozen: {openConflict.value_a} picked up,{" "}
+                {openConflict.value_b} received
+              </h2>
+              <p className="mt-0.5 text-xs text-[#6B2D26]">
+                Two cartons are unaccounted for. Customs filing waits until the count
+                matches.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={requestRecount}
+              className="sutra-press rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-ivory hover:bg-ink-elevated"
+            >
+              Ask SafeStore to recount
+            </button>
+            <button
+              type="button"
+              onClick={() => setTicketExpanded((v) => !v)}
+              className="sutra-press rounded-xl border border-conflict/35 bg-white px-4 py-2 text-xs font-semibold text-[#B93829]"
+            >
+              Raise ticket
+            </button>
+          </div>
+        </motion.div>
+      ) : (
+        <div className="rounded-2xl border border-verified/35 bg-verified/12 px-5 py-3.5 flex items-center justify-between text-xs text-[#0B6D5E]">
+          <span className="font-semibold">
+            ✓ Carton count matched. Dispatch unfrozen for customs filing.
+          </span>
+        </div>
+      )}
+
+      {ticketExpanded && isDispatchFrozen && openConflict && (
+        <div className="rounded-2xl border border-border-light bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div>
+            <p className="font-bold text-ink">
+              Coordination Ticket TKT-1001-01 · Assigned to SafeStore CFS
+            </p>
+            <p className="text-muted-light mt-0.5">
+              Resolve by short-shipping 18 cartons or recounting to 20.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                void resolveConflict(
+                  openConflict.conflict_id,
+                  "resolved_by_short_ship",
+                  "Short-shipped at 18 cartons with exporter approval"
+                )
+              }
+              className="sutra-press rounded-xl bg-zari px-3.5 py-2 font-bold text-ink"
+            >
+              Approve short-ship (18)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Transporter Phone Lens Inline View (Zero Prices!) */}
+      {isPriceHidden ? (
+        <motion.div
+          key="transporter-lens"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start rounded-2xl border border-lens/25 bg-midnight-grid p-6 text-ivory"
+        >
+          <div className="lg:col-span-6 space-y-4">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-lens/20 px-3 py-1 text-xs font-semibold text-[#C6BEFF]">
+              <Lock className="h-3.5 w-3.5" />
+              Server-side RBAC projection: Transporter phone
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl text-ivory">
+              The driver sees pickup, load and tally — zero prices.
+            </h2>
+            <p className="text-sm text-muted-dark leading-relaxed">
+              Commercial invoice totals, unit prices, and forwarder freight quotes are
+              stripped before anything reaches Western Road Cargo or{" "}
+              <Link to="/g/demo" className="font-mono text-zari underline">
+                /g/demo
+              </Link>
+              .
+            </p>
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <Link
+                to="/g/demo"
+                className="sutra-press rounded-xl bg-zari px-4 py-2.5 text-xs font-bold text-ink"
+              >
+                Open standalone /g/demo route
+              </Link>
+              <Link
+                to="/c/demo"
+                className="sutra-press rounded-xl border border-ivory/20 bg-ink px-4 py-2.5 text-xs font-semibold text-ivory"
+              >
+                Open buyer view /c/demo
+              </Link>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6">
+            <DriverPhoneFlow />
+          </div>
+        </motion.div>
+      ) : (
+        /* 3-Column Shipment Room matching Sutra_UI_Design.pdf Page 17 */
+        <motion.div
+          key={lens}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+          className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
+        >
+          {/* Left: Who's in the room */}
+          <div className="lg:col-span-3 space-y-4">
+            <div className="rounded-2xl border border-border-light bg-white p-4">
+              <div className="flex items-center justify-between pb-3 border-b border-border-light">
+                <h2 className="text-xs font-bold text-ink">Who’s in the room</h2>
+                <span className="font-mono text-[11px] text-muted-light">
+                  {acceptedCount} of 7 chairs
+                </span>
+              </div>
+
+              <div className="mt-3 space-y-3">
+                {batonChairs.map((chair) => {
+                  const isEmpty = chair.status === "empty";
+                  const isOffered = chair.status === "offered";
+                  return (
+                    <div
+                      key={chair.role}
+                      className="flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                            isEmpty
+                              ? "border border-dashed border-ink/25 bg-ivory-surface text-muted-light"
+                              : ""
+                          }`}
+                          style={
+                            isEmpty
+                              ? undefined
+                              : {
+                                  backgroundColor: chair.avatar_color,
+                                  color:
+                                    chair.initials === "GC" ? "#F7F2E8" : "#070B16",
+                                }
+                          }
+                        >
+                          {isEmpty ? <Plus className="h-3.5 w-3.5" /> : chair.initials}
+                        </span>
+                        <div className="min-w-0">
+                          <p
+                            className={`font-semibold truncate ${
+                              isEmpty ? "text-muted-light" : "text-ink"
+                            }`}
+                          >
+                            {chair.org_name}
+                          </p>
+                          <p className="text-[10.5px] text-muted-light truncate">
+                            {chair.role_subtitle}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        {chair.role === "exporter" && (
+                          <span className="text-[10.5px] font-semibold text-muted-light">
+                            Owner
+                          </span>
+                        )}
+                        {(chair.role === "transporter" ||
+                          chair.role === "warehouse") && (
+                          <span className="rounded-full bg-verified/15 px-2 py-0.5 text-[10px] font-semibold text-[#0B6D5E]">
+                            Baton accepted
+                          </span>
+                        )}
+                        {chair.role === "customs_broker" && (
+                          <div className="flex items-center gap-1.5">
+                            <motion.span
+                              animate={{
+                                x: customsAccepted ? 0 : -2,
+                                scale: customsAccepted ? 1.15 : 1,
+                              }}
+                              transition={{ type: "spring", stiffness: 300, damping: 22 }}
+                              className={`inline-block h-1.5 w-1.5 rounded-full ${
+                                customsAccepted ? "bg-verified" : "bg-zari"
+                              }`}
+                            />
+                            {isOffered ? (
+                              <button
+                                type="button"
+                                onClick={() => acceptBaton("customs_broker")}
+                                className="rounded-full bg-zari/20 px-2 py-0.5 text-[10px] font-semibold text-[#9B6B08] hover:bg-zari/35"
+                              >
+                                Waiting to accept
+                              </button>
+                            ) : (
+                              <span className="rounded-full bg-verified/15 px-2 py-0.5 text-[10px] font-semibold text-[#0B6D5E]">
+                                Baton accepted
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {chair.role === "freight_forwarder" && (
+                          <span className="rounded-full bg-ivory px-2 py-0.5 text-[10px] font-semibold text-ink border border-border-light">
+                            Quote locked
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-zari/40 bg-[#FFF9EA] p-4">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <Globe className="h-3.5 w-3.5 text-[#B87B06]" />
+                What FOB means for you
+              </p>
+              <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#5C4A1E]">
+                You look after everything until the goods are on the ship. The buyer
+                takes over from there, so those chairs stay empty.
+              </p>
+            </div>
+          </div>
+
+          {/* Center: Milestones */}
+          <div className="lg:col-span-5 rounded-2xl border border-border-light bg-white p-5">
+            <div className="flex items-center justify-between pb-3 border-b border-border-light">
+              <h2 className="text-sm font-bold text-ink">Milestones</h2>
+              <span className="text-[11px] text-muted-light">
+                Each handoff needs a second key
+              </span>
+            </div>
+
+            <div className="mt-4 space-y-4 relative">
+              {milestones.map((ms, idx) => {
+                const isDone = ms.state === "done";
+                const isConflict = ms.state === "conflict";
+                return (
+                  <div key={ms.id} className="relative flex gap-3.5">
+                    {/* vertical line */}
+                    {idx < milestones.length - 1 && (
+                      <span className="absolute left-[11px] top-6 bottom-[-16px] w-px bg-border-light" />
+                    )}
+
+                    <span
+                      className={`relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                        isDone
+                          ? "bg-zari text-ink"
+                          : isConflict
+                          ? "bg-conflict text-white"
+                          : "border border-border-light bg-white text-muted-light"
+                      }`}
+                    >
+                      {isDone ? (
+                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                      ) : isConflict ? (
+                        <AlertTriangle className="h-3 w-3" />
+                      ) : (
+                        ""
+                      )}
+                    </span>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <p
+                          className={`text-xs font-bold ${
+                            isConflict ? "text-[#C94435]" : "text-ink"
+                          }`}
+                        >
+                          {ms.title}
+                        </p>
+                        <span className="font-mono text-[10.5px] text-muted-light">
+                          {ms.date_label}
+                        </span>
+                      </div>
+                      {ms.subtitle && (
+                        <p className="mt-0.5 text-[11.5px] text-muted-light">
+                          {ms.subtitle}
+                        </p>
+                      )}
+                      {ms.notes && (
+                        <div className="mt-2 space-y-1.5">
+                          {ms.notes.map((n) => (
+                            <div
+                              key={n.id}
+                              className={`rounded-xl px-3 py-2 text-[11px] leading-snug ${
+                                n.tone === "lens"
+                                  ? "bg-lens/10 text-[#493BBF]"
+                                  : n.tone === "verified"
+                                  ? "bg-verified/12 text-[#0B6D5E]"
+                                  : "bg-[#FFF6E3] text-[#8C6108]"
+                              }`}
+                            >
+                              {n.text}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right: Reverse clock + Documents + Chase counter */}
+          <div className="lg:col-span-4 space-y-4">
+            <div className="rounded-2xl border border-border-light bg-white p-4">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                  <Clock className="h-3.5 w-3.5 text-zari" />
+                  Reverse cut-off clock
+                </span>
+                <span className="rounded-full bg-lens/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-lens">
+                  IST
+                </span>
+              </div>
+
+              <p className="mt-2 font-mono text-3xl font-bold text-ink tabular-nums">
+                2d 05h
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-light">
+                CFS gate closes Wed 16 Dec, 18:00
+              </p>
+
+              <ul className="mt-3 space-y-1.5 text-[11.5px]">
+                {reverseClock.map((step, idx) => (
+                  <li key={step.step_name} className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-ink">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          idx === 0 ? "bg-conflict" : "bg-ink/40"
+                        }`}
+                      />
+                      {step.step_name}
+                    </span>
+                    <span className="font-mono text-muted-light">
+                      {step.deadline_label}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <p className="mt-3 pt-2.5 border-t border-border-light text-[10.5px] text-muted-light">
+                Skips Sunday and the CFS holiday on 25 Dec
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border-light bg-white p-4">
+              <div className="flex items-center justify-between pb-2.5 border-b border-border-light">
+                <Link
+                  to="/app/documents"
+                  className="text-xs font-bold text-ink hover:underline"
+                >
+                  Documents
+                </Link>
+                <span className="rounded-full bg-[#FFF0EE] px-2 py-0.5 text-[10px] font-semibold text-[#C94435]">
+                  1 mismatch
+                </span>
+              </div>
+
+              <div className="mt-2.5 space-y-2">
+                {documents.map((d) => (
+                  <Link
+                    key={d.doc_id}
+                    to="/app/documents"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border-light/80 bg-ivory-surface px-3 py-2 text-xs hover:border-ink/30"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="h-3.5 w-3.5 text-muted-light shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink truncate">{d.title}</p>
+                        <p className="text-[10px] text-muted-light truncate">
+                          {d.subtitle}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        d.sight_status === "sighted"
+                          ? "bg-verified/15 text-[#0B6D5E]"
+                          : d.sight_status === "shared"
+                          ? "bg-zari/20 text-[#9B6B08]"
+                          : "bg-white border border-border-light text-ink"
+                      }`}
+                    >
+                      {d.sight_status === "private" && <Lock className="h-2.5 w-2.5" />}
+                      {d.sight_status === "shared" && <Send className="h-2.5 w-2.5" />}
+                      {d.sight_status === "sighted" && <Eye className="h-2.5 w-2.5" />}
+                      {d.sight_status === "sighted" ? "Sighted 09:42" : d.badge_label}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-verified/30 bg-verified/10 px-4 py-3.5 flex items-start gap-2.5 text-xs">
+              <MessageSquare className="h-4 w-4 text-[#0B6D5E] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-[#0B6D5E]">Sutra chased for you</p>
+                <p className="text-[#14584C] mt-0.5">
+                  8 nudges on WhatsApp and Gmail. You sent 0.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 text-[11px]">
+              <Link
+                to="/g/demo"
+                className="rounded-lg border border-border-light bg-white px-2.5 py-1.5 font-mono font-semibold text-ink hover:bg-ivory"
+              >
+                /g/demo (Driver)
+              </Link>
+              <Link
+                to="/c/demo"
+                className="rounded-lg border border-border-light bg-white px-2.5 py-1.5 font-mono font-semibold text-ink hover:bg-ivory"
+              >
+                /c/demo (Buyer)
+              </Link>
+            </div>
+          </div>
+        </motion.div>
+      )}
+
+      <p className="text-[11px] text-muted-light">Sample data for design purposes.</p>
+    </div>
+  );
+}

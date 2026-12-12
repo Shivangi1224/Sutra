@@ -1,149 +1,124 @@
 @import "tailwindcss";
 
 @theme {
-  /* Crisp B2B SaaS light surface hierarchy (Flexport / Stripe / Linear style) */
-  --color-paper: #f8fafc;
-  --color-surface: #ffffff;
-  --color-surface-elevated: #f1f5f9;
-  --color-border: #e2e8f0;
-  --color-border-strong: #cbd5e1;
+  /* Sutra Brand Palette — exact hexes from Sutra-Logo.pdf */
+  --color-midnight: #070B16;
+  --color-ink: #0D1426;
+  --color-ink-elevated: #131C35;
+  --color-zari: #F7B93E;
+  --color-zari-bright: #FFE9B5;
+  --color-ivory: #F7F2E8;
+  --color-ivory-surface: #FCFBF8;
+  --color-ember: #E2802A;
+  --color-verified: #3DDBC0;
+  --color-conflict: #FF6B5A;
+  --color-lens: #7C6CFF;
 
-  /* Ink typography hierarchy */
-  --color-ink: #0f172a;
-  --color-ink-secondary: #334155;
-  --color-ink-muted: #64748b;
-
-  /* Restrained semantic SaaS status tokens */
-  --color-holding: #b45309;
-  --color-holding-surface: #fffbeb;
-  --color-holding-border: #fde68a;
-
-  --color-sighted: #047857;
-  --color-sighted-surface: #ecfdf5;
-  --color-sighted-border: #a7f3d0;
-
-  --color-locked: #1d4ed8;
-  --color-locked-surface: #eff6ff;
-  --color-locked-border: #bfdbfe;
-
-  --color-conflict: #be123c;
-  --color-conflict-surface: #fff1f2;
-  --color-conflict-border: #fecdd3;
-
-  --color-guest: #4338ca;
-  --color-guest-surface: #eef2ff;
-  --color-guest-border: #c7d2fe;
+  /* Semantic tokens */
+  --color-border-light: #E5DEC9;
+  --color-border-dark: rgba(247, 242, 232, 0.11);
+  --color-muted-light: #5C6478;
+  --color-muted-dark: #9AA4BE;
 
   /* Typography */
-  --font-serif: "Inter", system-ui, -apple-system, sans-serif;
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  /* Smooth interruptible easing curves */
+  /* Easing */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 @layer base {
   html {
-    color-scheme: light;
-    background-color: var(--color-paper);
-    color: var(--color-ink);
     font-family: var(--font-sans);
-    -webkit-tap-highlight-color: rgba(29, 78, 216, 0.1);
+    background-color: #070B16;
+    color: #0D1426;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  body {
-    margin: 0;
-    min-height: 100dvh;
-    background-color: var(--color-paper);
-    color: var(--color-ink);
-    overflow-x: hidden;
+  ::selection {
+    background-color: rgba(247, 185, 62, 0.28);
+    color: inherit;
   }
 
-  h1,
-  h2,
-  h3 {
-    text-wrap: balance;
-    letter-spacing: -0.02em;
-  }
-
-  button,
-  a,
-  select,
-  input,
-  textarea {
-    touch-action: manipulation;
-  }
-
-  button:not(:disabled),
-  a[href],
-  select:not(:disabled),
-  [role="button"]:not([aria-disabled="true"]),
-  summary,
-  label[for] {
-    cursor: pointer;
-  }
-
-  button:disabled,
-  select:disabled {
-    cursor: not-allowed;
-  }
-
-  select {
-    background-color: var(--color-surface);
-    color: var(--color-ink);
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--color-locked);
-    outline-offset: 2px;
-  }
-
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: var(--color-paper);
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: var(--color-border-strong);
-    border-radius: 9999px;
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+/* Midnight blueprint coordinate grid (seen on Hero, Phone/Lens, Cost, Footer, Sidebar) */
+.bg-midnight-grid {
+  background-color: #070B16;
+  background-image:
+    radial-gradient(ellipse 60% 45% at 72% 28%, rgba(247, 185, 62, 0.08), transparent 70%),
+    radial-gradient(ellipse 50% 45% at 22% 80%, rgba(124, 108, 255, 0.08), transparent 70%),
+    linear-gradient(to right, rgba(247, 242, 232, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(247, 242, 232, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
 }
 
-.saas-card {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+.bg-ink-grid {
+  background-color: #0D1426;
+  background-image:
+    linear-gradient(to right, rgba(247, 242, 232, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(247, 242, 232, 0.035) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
-.saas-card:hover {
-  border-color: var(--color-border-strong);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+.bg-light-grid {
+  background-color: #F4F5F8;
+  background-image:
+    linear-gradient(to right, rgba(13, 20, 38, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(13, 20, 38, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
 
-.pressable {
-  transition: transform 150ms var(--ease-out), background-color 180ms var(--ease-out), border-color 180ms var(--ease-out), color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+/* Locked / redacted price stripe pattern */
+.bg-redacted-stripe {
+  background-color: rgba(13, 20, 38, 0.06);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(13, 20, 38, 0.04),
+    rgba(13, 20, 38, 0.04) 6px,
+    transparent 6px,
+    transparent 12px
+  );
 }
 
-.pressable:active:not(:disabled) {
-  transform: scale(0.98);
+.bg-redacted-stripe-dark {
+  background-color: rgba(247, 242, 232, 0.05);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(247, 242, 232, 0.06),
+    rgba(247, 242, 232, 0.06) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+}
+
+/* Tactile button press */
+.sutra-press {
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.sutra-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Focus rings matching brand */
+.sutra-focus:focus-visible {
+  outline: 2px solid #F7B93E;
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pressable:active:not(:disabled) {
-    transform: none;
-  }
-
   *,
   *::before,
   *::after {
