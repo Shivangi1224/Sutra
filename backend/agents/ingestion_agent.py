@@ -5,12 +5,12 @@ from typing import Any, Dict, Optional
 
 from backend.adapters.logisys_adapter import parse_logisys_webhook
 from backend.adapters.workflow_cache import WorkflowMappingStore, default_workflow_store
-from backend.agents.llm_client import LLMUnavailableError, call_fast_llm_json
+from backend.agents.llm_client import LLMUnavailableError, call_fast_llm_json, get_last_model_used
 from backend.bus.event_bus import AgentEventBus, default_bus
 from backend.schemas.agent_bus import ChannelIngestRequest, CompanyWorkflowMapping, CostTelemetry
 from backend.schemas.common import ChannelType, Currency, ExecutionMode, ShipmentStatus, TicketSeverity
 
-SHIPMENT_ID_RE = re.compile(r"\b(SHP-\d{4}-\d{3,6})\b", re.IGNORECASE)
+SHIPMENT_ID_RE = re.compile(r"\b(SHP-\d{3,6}(?:-\d{1,4})?)\b", re.IGNORECASE)
 QUOTE_FREIGHT_RE = re.compile(
     r"(?:ocean\s*freight|freight)\s*[:\-]?\s*(USD|EUR|INR|AED|GBP|SGD)\s*([\d,]+(?:\.\d+)?)",
     re.IGNORECASE,
@@ -172,36 +172,58 @@ class IngestionWorkflowAgent:
         }
 
     def _llm_fallback_and_learn(self, req: ChannelIngestRequest, shipment_id: str) -> Dict[str, Any]:
+        valid_statuses = {s.value for s in ShipmentStatus}
         prompt = (
-            "Extract logistics milestone or quote JSON with keys: "
-            "kind ('milestone'|'quote'|'unknown'), target_status, phrase_alias, "
-            "freight_amount, original_currency, transit_days."
+            "Extract logistics milestone or quote JSON. Keys: "
+            "kind ('milestone'|'quote'|'unknown'), "
+            "target_status (MUST be one of RFQ_SENT, QUOTE_ACCEPTED, BOOKED, CARTING, "
+            "CUSTOMS_FILED, LEO_GRANTED, GATE_IN, VESSEL_SAILED, DELIVERED, or null), "
+            "phrase_alias (short lowercase trigger phrase from input or null), "
+            "freight_amount (float or null), original_currency (INR|USD|EUR|AED or null), transit_days (int or null)."
         )
         raw_input = req.raw_text or str(req.raw_payload or "")
         try:
             data, tin, tout, cost = call_fast_llm_json(prompt, raw_input)
             telemetry = CostTelemetry(
                 execution_mode=ExecutionMode.LLM_FAST,
-                model_name="gemini-2.0-flash",
+                model_name=get_last_model_used(),
                 tokens_in=tin,
                 tokens_out=tout,
                 estimated_cost_usd=cost,
                 rule_hit="llm_fallback_learned",
             )
-            # Cache newly learned alias for future $0 execution
-            if data.get("phrase_alias") and data.get("target_status"):
-                existing = self.workflow_store.get_mapping(req.company_id, req.channel)
-                if existing:
-                    existing.milestone_aliases[data["phrase_alias"].lower()] = data["target_status"]
-                else:
-                    self.workflow_store.save_mapping(
-                        CompanyWorkflowMapping(
-                            company_id=req.company_id,
-                            company_name=req.company_id,
-                            channel=req.channel,
-                            milestone_aliases={data["phrase_alias"].lower(): data["target_status"]},
+            raw_status = str(data.get("target_status") or "").strip().upper()
+            if raw_status in valid_statuses:
+                data["target_status"] = raw_status
+                # Only cache validated ShipmentStatus aliases so bad LLM output never poisons cache
+                if data.get("phrase_alias"):
+                    alias_key = str(data["phrase_alias"]).strip().lower()
+                    existing = self.workflow_store.get_mapping(req.company_id, req.channel)
+                    if existing:
+                        existing.milestone_aliases[alias_key] = raw_status
+                    else:
+                        self.workflow_store.save_mapping(
+                            CompanyWorkflowMapping(
+                                company_id=req.company_id,
+                                company_name=req.company_id,
+                                channel=req.channel,
+                                milestone_aliases={alias_key: raw_status},
+                            )
                         )
+            else:
+                data["target_status"] = None
+                if data.get("kind") == "milestone":
+                    ticket = self.bus.create_ticket(
+                        shipment_id=shipment_id,
+                        title="Unmapped milestone status from LLM extraction",
+                        description=f"LLM returned unvalidated status for message: {raw_input[:120]}",
+                        created_by_agent=self.AGENT_NAME,
+                        assigned_to_agent="HumanOps",
+                        severity=TicketSeverity.WARNING,
+                        telemetry=telemetry,
                     )
+                    return {"kind": "escalated", "ticket": ticket, "telemetry": telemetry}
+
             self.bus.emit_event(
                 event_type="UNSTRUCTURED_PARSED",
                 source_agent=self.AGENT_NAME,

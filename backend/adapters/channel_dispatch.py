@@ -39,23 +39,28 @@ class ChannelDispatchAgent:
             f"{shipment.destination_locode} ({shipment.container_type}, {shipment.incoterm.value})"
         )
 
+        active_channels = channels or [ChannelType.EMAIL]
         for lsp in lsps:
-            channel = lsp.preferred_channel if lsp.preferred_channel in channels else channels[0]
+            channel = (
+                lsp.preferred_channel
+                if lsp.preferred_channel in active_channels
+                else active_channels[0]
+            )
             magic_url = f"{magic_link_base}/{shipment.shipment_id}-{lsp.lsp_id}"
 
             if channel == ChannelType.EMAIL:
+                recipient = os.getenv("DEMO_TO_EMAIL") or f"ops@{lsp.lsp_id.lower()}.example.com"
                 status, ext_id = self._send_gmail(
-                    to_addr=f"ops@{lsp.lsp_id.lower()}.example.com",
+                    to_addr=recipient,
                     subject=subject,
                     body=f"1-Click RFQ for {shipment.shipment_id}. Reply or open: {magic_url}",
                 )
-                recipient = f"ops@{lsp.lsp_id.lower()}.example.com"
             elif channel == ChannelType.WHATSAPP:
+                recipient = os.getenv("DEMO_TO_PHONE") or "+91-98000-00000"
                 status, ext_id = self._send_whatsapp(
-                    phone="919800000000",
+                    phone=recipient.lstrip("+").replace("-", ""),
                     text=f"{subject} — Quote or update via {magic_url}",
                 )
-                recipient = "+91-98000-00000"
             else:
                 _payload = export_shipment_to_logisys(shipment)
                 status, ext_id = "dispatched_logisys", f"LOGI-{uuid4().hex[:6].upper()}"

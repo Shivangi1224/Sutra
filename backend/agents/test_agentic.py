@@ -6,6 +6,7 @@ from backend.adapters.channel_samples import (
     SAMPLE_WHATSAPP_CHA_LEO,
 )
 from backend.adapters.logisys_adapter import export_shipment_to_logisys, export_shipment_to_logisys_csv
+from backend.agents.matching_agent import get_live_fx_to_inr
 from backend.agents.orchestrator import AgenticOrchestrator
 from backend.bus.event_bus import AgentEventBus
 from backend.schemas.agent_bus import ChannelIngestRequest
@@ -294,4 +295,107 @@ def test_one_click_rfq_dispatch_and_whatsapp_webhook() -> None:
     res = orch.ingestion.ingest(ingest_req)
     assert res["kind"] == "milestone"
     assert res["parsed"]["target_status"] == ShipmentStatus.LEO_GRANTED.value
+
+
+def test_semantic_cargo_matching_and_live_fx() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+
+    apparel_lsp = LSPProfile(
+        lsp_id="LSP-APPAREL-01",
+        company_name="Allcargo Apparel Logistics",
+        service_category=ServiceCategory.FREIGHT_FORWARDER,
+        supported_locodes=["INNSA", "DEHAM"],
+        trade_lanes=["INNSA-DEHAM"],
+        cargo_specialties=["RMG & Cotton Apparel"],
+        avg_sla_score=90.0,
+        on_time_rate=0.92,
+        preferred_channel=ChannelType.EMAIL,
+    )
+    machinery_lsp = LSPProfile(
+        lsp_id="LSP-MACH-02",
+        company_name="Heavy Project Movers",
+        service_category=ServiceCategory.FREIGHT_FORWARDER,
+        supported_locodes=["INNSA", "DEHAM"],
+        trade_lanes=["INNSA-DEHAM"],
+        cargo_specialties=["Heavy Industrial Steel Machinery"],
+        avg_sla_score=90.0,
+        on_time_rate=0.92,
+        preferred_channel=ChannelType.EMAIL,
+    )
+
+    matches = orch.matching.match_partners(
+        RFQDispatchRequest(
+            shipment_id="SHP-1001",
+            origin_locode="INNSA",
+            destination_locode="DEHAM",
+            service_category=ServiceCategory.FREIGHT_FORWARDER,
+            container_type="40HC",
+            cargo_category="cotton knitted T-shirts",
+        ),
+        [machinery_lsp, apparel_lsp],
+        use_semantic_ai=True,
+    )
+    assert len(matches) == 2
+    assert matches[0].lsp.lsp_id == "LSP-APPAREL-01"
+
+    fx_table, _source = get_live_fx_to_inr()
+    assert fx_table[Currency.INR] == 1.0
+    assert fx_table[Currency.USD] > 50.0
+    assert fx_table[Currency.EUR] > fx_table[Currency.USD]
+
+
+def test_adversarial_edge_cases_and_guardrails() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+
+    # 1. "cold chain" must NOT match "cha" -> customs_broker
+    rfq, _ = orch.nlp.parse_intent_to_rfq(
+        "Need cold chain freight forwarder from JNPT to Hamburg",
+        default_shipment_id="SHP-1001",
+    )
+    assert rfq.service_category == ServiceCategory.FREIGHT_FORWARDER
+
+    # 2. IngestionWorkflowAgent must parse SHP-1001 (single-hyphen ID)
+    wa = orch.ingestion.ingest(
+        ChannelIngestRequest(
+            company_id="LSP-CHA-INNSA-01",
+            channel=ChannelType.WHATSAPP,
+            raw_text="SHP-1001 LEO granted at JNPT",
+        )
+    )
+    assert wa["parsed"]["shipment_id"] == "SHP-1001"
+    assert wa["parsed"]["target_status"] == ShipmentStatus.LEO_GRANTED.value
+
+    # 3. Empty channels list in dispatch_one_click_rfq must not raise IndexError
+    shipment = _sample_shipment()
+    lsp = LSPProfile(
+        lsp_id="LSP-1",
+        company_name="Maersk Line",
+        service_category=ServiceCategory.FREIGHT_FORWARDER,
+        supported_locodes=["INNSA"],
+        trade_lanes=["INNSA-DEHAM"],
+        cargo_specialties=["Textiles"],
+        avg_sla_score=92.0,
+        on_time_rate=0.95,
+        preferred_channel=ChannelType.EMAIL,
+    )
+    receipts = orch.dispatcher.dispatch_one_click_rfq(shipment, [lsp], channels=[])
+    assert len(receipts) == 1
+
+    # 4. Missing mandatory docs blocks CUSTOMS_FILED
+    shipment.status = ShipmentStatus.BOOKED
+    shipment.available_docs = ["commercial_invoice"]  # missing packing_list
+    ok, reason, ticket = orch.coordinator.apply_milestone(
+        shipment,
+        MilestoneUpdateRequest(
+            shipment_id=shipment.shipment_id,
+            target_status=ShipmentStatus.CUSTOMS_FILED,
+            actor_role=ServiceCategory.CUSTOMS_BROKER,
+            source_channel=ChannelType.XPORTPRO,
+        ),
+    )
+    assert ok is False
+    assert "packing_list" in reason
+    assert ticket is not None
 

@@ -3,7 +3,7 @@
 import re
 from typing import Dict, List, Optional, Tuple
 
-from backend.agents.llm_client import LLMUnavailableError, call_fast_llm_json
+from backend.agents.llm_client import LLMUnavailableError, call_fast_llm_json, get_last_model_used
 from backend.bus.event_bus import AgentEventBus, default_bus
 from backend.schemas.agent_bus import CostTelemetry
 from backend.schemas.common import ExecutionMode, ServiceCategory
@@ -79,11 +79,11 @@ class NLPIntentExplainerAgent:
             container = {"20FT": "20GP", "40FT": "40HC"}.get(raw_c, raw_c)
 
         category = ServiceCategory.FREIGHT_FORWARDER
-        if "customs" in lowered or "cha" in lowered:
+        if "customs" in lowered or re.search(r"\bcha\b", lowered):
             category = ServiceCategory.CUSTOMS_BROKER
         elif "transport" in lowered or "truck" in lowered:
             category = ServiceCategory.TRANSPORTER
-        elif "warehouse" in lowered or "cfs" in lowered:
+        elif "warehouse" in lowered or re.search(r"\bcfs\b", lowered):
             category = ServiceCategory.WAREHOUSE
 
         cargo = "General Cargo"
@@ -123,7 +123,7 @@ class NLPIntentExplainerAgent:
                 cargo = str(ai_data.get("cargo_category") or cargo)
                 telemetry = CostTelemetry(
                     execution_mode=ExecutionMode.LLM_FAST,
-                    model_name="qwen2.5:7b",
+                    model_name=get_last_model_used(),
                     tokens_in=tin,
                     tokens_out=tout,
                     estimated_cost_usd=cost,
@@ -132,6 +132,10 @@ class NLPIntentExplainerAgent:
             except LLMUnavailableError:
                 origin = origin or "INNSA"
                 destination = destination or "AEJEA"
+                telemetry = CostTelemetry(
+                    execution_mode=ExecutionMode.DETERMINISTIC,
+                    rule_hit="nlp_fallback_defaults_llm_unavailable",
+                )
 
         rfq = RFQDispatchRequest(
             shipment_id=default_shipment_id,
