@@ -41,3 +41,6 @@ All schemas live in `backend/schemas/sutra.py`.
 - `GET /api/guest/{token}` -> scoped view for driver (`/g/:token`) or buyer (`/c/:token`), returns `403` if revoked
 - `POST /api/guest/{token}/tally` (body: `GuestTallyUpdate`) -> idempotent 3-tap driver/warehouse tally (triggers Conflict Radar if count mismatches)
 - `POST /api/ai/paste-confirm` -> `PasteConfirmProposal` (Ollama `qwen2.5:7b` extracts WhatsApp/Hinglish text into confirmable chips without auto-writing)
+- `GET /api/settings/currency` & `PUT /api/settings/currency` -> `UserCurrencySettings` (live FX rates with deterministic fallback)
+- `POST /api/rfqs/one-click` (body: `OneClickRFQRequest`) -> `List[OutboundDispatchReceipt]` (1-click auto-dispatch over Gmail SMTP/API, WhatsApp Cloud API, & Logi-Sys webhook)
+- `POST /api/webhooks/whatsapp` -> inbound WhatsApp Cloud API webhook bridged to `IngestionWorkflowAgent`

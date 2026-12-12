@@ -15,6 +15,13 @@ class LSPProfile(BaseModel):
     trade_lanes: List[str]
     cargo_specialties: List[str]
     certifications: List[str] = Field(default_factory=list)
+    hs_track_records: dict[str, int] = Field(
+        default_factory=dict,
+        description="Verified clearances count by HS chapter/prefix e.g. {'0804': 64, '6109': 42}",
+    )
+    quote_variance_pct: float = Field(0.0, ge=0.0, description="Avg quote-to-invoice variance %")
+    free_detention_days: int = Field(7, ge=0)
+    surcharges_itemized: bool = True
     avg_sla_score: float = Field(..., ge=0.0, le=100.0)
     on_time_rate: float = Field(..., ge=0.0, le=1.0)
     preferred_channel: ChannelType

@@ -86,6 +86,10 @@ export interface LSPProfile {
   trade_lanes: string[];
   cargo_specialties: string[];
   certifications: string[];
+  hs_track_records: Record<string, number>;
+  quote_variance_pct: number;
+  free_detention_days: number;
+  surcharges_itemized: boolean;
   avg_sla_score: number;
   on_time_rate: number;
   preferred_channel: ChannelType;
@@ -212,6 +216,32 @@ export interface PasteConfirmProposal {
   proposed_fields: Record<string, unknown>;
   low_confidence_fields: string[];
   requires_human_confirmation: boolean;
+}
+
+export interface UserCurrencySettings {
+  user_id: string;
+  default_currency: Currency;
+  fx_rates_to_inr: Record<string, number>;
+  fx_source: string;
+  updated_at: string;
+}
+
+export interface OneClickRFQRequest {
+  shipment_id: string;
+  service_categories: string[];
+  max_providers_per_category: number;
+  dispatch_via_channels: ChannelType[];
+}
+
+export interface OutboundDispatchReceipt {
+  dispatch_id: string;
+  shipment_id: string;
+  lsp_id: string;
+  channel: ChannelType;
+  recipient: string;
+  status: string;
+  external_message_id?: string | null;
+  sent_at: string;
 }
 
 export interface CostTelemetry {

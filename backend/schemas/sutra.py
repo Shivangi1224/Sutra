@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
-from .common import BatonStatus, ConflictStatus, DocumentSightStatus, LensRole
+from .common import BatonStatus, ChannelType, ConflictStatus, Currency, DocumentSightStatus, LensRole
 
 
 class TransportExtract(BaseModel):
@@ -118,3 +118,31 @@ class PasteConfirmProposal(BaseModel):
     proposed_fields: Dict[str, Any] = Field(default_factory=dict)
     low_confidence_fields: List[str] = Field(default_factory=list)
     requires_human_confirmation: bool = True
+
+
+class UserCurrencySettings(BaseModel):
+    user_id: str = "default_exporter"
+    default_currency: Currency = Currency.INR
+    fx_rates_to_inr: Dict[str, float] = Field(default_factory=dict)
+    fx_source: str = "live_api_with_fallback"
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class OneClickRFQRequest(BaseModel):
+    shipment_id: str
+    service_categories: List[str]
+    max_providers_per_category: int = Field(3, ge=1, le=10)
+    dispatch_via_channels: List[ChannelType] = Field(
+        default_factory=lambda: [ChannelType.EMAIL, ChannelType.WHATSAPP, ChannelType.LOGISYS_WEBHOOK]
+    )
+
+
+class OutboundDispatchReceipt(BaseModel):
+    dispatch_id: str
+    shipment_id: str
+    lsp_id: str
+    channel: ChannelType
+    recipient: str
+    status: str
+    external_message_id: Optional[str] = None
+    sent_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

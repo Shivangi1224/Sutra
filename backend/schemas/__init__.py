@@ -36,12 +36,15 @@ from .sutra import (
     GuestTallyUpdate,
     GuestTokenCreate,
     GuestTokenInfo,
+    OneClickRFQRequest,
+    OutboundDispatchReceipt,
     PasteConfirmProposal,
     QuantityConflict,
     QuoteDriftAlert,
     QuoteLockRecord,
     ReverseClockStep,
     TransportExtract,
+    UserCurrencySettings,
 )
 
 __all__ = [
@@ -69,6 +72,8 @@ __all__ = [
     "LensRole",
     "MilestoneUpdateRequest",
     "NormalizedQuote",
+    "OneClickRFQRequest",
+    "OutboundDispatchReceipt",
     "PartnerMatchResult",
     "PasteConfirmProposal",
     "QuantityConflict",
@@ -83,4 +88,5 @@ __all__ = [
     "TicketSeverity",
     "TicketStatus",
     "TransportExtract",
+    "UserCurrencySettings",
 ]
