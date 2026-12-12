@@ -1,0 +1,370 @@
+"""Seed shipments, quotes, workflow mappings, agent events, and coordination tickets."""
+
+from datetime import date, timedelta
+from typing import List
+
+from backend.data.trade_reference import convert_currency
+from backend.schemas.agent_bus import (
+    AgentEvent,
+    CompanyWorkflowMapping,
+    CoordinationTicket,
+    CostTelemetry,
+)
+from backend.schemas.common import (
+    ChannelType,
+    Currency,
+    ExecutionMode,
+    Incoterm,
+    ServiceCategory,
+    ShipmentStatus,
+    TicketSeverity,
+    TicketStatus,
+)
+from backend.schemas.lsp import NormalizedQuote
+from backend.schemas.shipment import CargoItem, ShipmentRecord
+
+
+SEED_SHIPMENTS: List[ShipmentRecord] = [
+    ShipmentRecord(
+        shipment_id="SHP-2026-001",
+        exporter_name="Tiruppur Knitwear Exports Pvt Ltd",
+        origin_locode="INMAA",
+        destination_locode="DEHAM",
+        incoterm=Incoterm.FOB,
+        currency=Currency.USD,
+        container_type="40HC",
+        items=[
+            CargoItem(
+                description="Knitted 100% Cotton Crewneck T-Shirts (Men's)",
+                hs_code="61091000",
+                quantity=2400,
+                cartons=120,
+                net_weight_kg=1920.0,
+                gross_weight_kg=2060.0,
+                unit_price=6.50,
+                line_total=15600.0,
+            ),
+            CargoItem(
+                description="Cotton Terry Bath Towels (550 GSM)",
+                hs_code="63026090",
+                quantity=3200,
+                cartons=120,
+                net_weight_kg=1920.0,
+                gross_weight_kg=2060.0,
+                unit_price=6.00,
+                line_total=19200.0,
+            ),
+        ],
+        invoice_total=34800.0,
+        required_services=[
+            ServiceCategory.FREIGHT_FORWARDER,
+            ServiceCategory.CUSTOMS_BROKER,
+            ServiceCategory.TRANSPORTER,
+        ],
+        status=ShipmentStatus.CUSTOMS_FILED,
+        available_docs=["commercial_invoice", "packing_list"],
+        assigned_lsps={
+            "freight_forwarder": "LSP-FF-002",
+            "customs_broker": "LSP-CHA-003",
+            "transporter": "LSP-TR-003",
+        },
+    ),
+    ShipmentRecord(
+        shipment_id="SHP-2026-002",
+        exporter_name="Bharat Precision Auto Components Ltd",
+        origin_locode="INNSA",
+        destination_locode="USNYC",
+        incoterm=Incoterm.CIF,
+        currency=Currency.USD,
+        container_type="20GP",
+        items=[
+            CargoItem(
+                description="CNC Machined Differential Transmission Shafts",
+                hs_code="87089900",
+                quantity=800,
+                cartons=100,
+                net_weight_kg=5600.0,
+                gross_weight_kg=5980.0,
+                unit_price=48.00,
+                line_total=38400.0,
+            ),
+            CargoItem(
+                description="High-Tensile Alloy Steel Flange Bolts M12",
+                hs_code="73181500",
+                quantity=14000,
+                cartons=80,
+                net_weight_kg=3040.0,
+                gross_weight_kg=3200.0,
+                unit_price=1.00,
+                line_total=14000.0,
+            ),
+        ],
+        invoice_total=52400.0,
+        required_services=[
+            ServiceCategory.FREIGHT_FORWARDER,
+            ServiceCategory.CUSTOMS_BROKER,
+            ServiceCategory.TRANSPORTER,
+            ServiceCategory.SHIPPING_LINE,
+        ],
+        status=ShipmentStatus.BOOKED,
+        available_docs=["commercial_invoice", "packing_list"],
+        assigned_lsps={
+            "freight_forwarder": "LSP-FF-001",
+            "customs_broker": "LSP-CHA-001",
+            "transporter": "LSP-TR-001",
+            "shipping_line": "LSP-SL-002",
+        },
+    ),
+    ShipmentRecord(
+        shipment_id="SHP-2026-003",
+        exporter_name="Malabar Spice Collective LLP",
+        origin_locode="INMUN",
+        destination_locode="AEJEA",
+        incoterm=Incoterm.CFR,
+        currency=Currency.USD,
+        container_type="20GP",
+        items=[
+            CargoItem(
+                description="Alleppey Finger Turmeric (Curcumin > 5%)",
+                hs_code="09103020",
+                quantity=1000,
+                cartons=200,
+                net_weight_kg=10000.0,
+                gross_weight_kg=10300.0,
+                unit_price=2.40,
+                line_total=2400.0,
+            ),
+            CargoItem(
+                description="Unjha Cumin Seeds (99.5% Sortex Clean)",
+                hs_code="09093129",
+                quantity=2000,
+                cartons=200,
+                net_weight_kg=10000.0,
+                gross_weight_kg=10300.0,
+                unit_price=3.60,
+                line_total=7200.0,
+            ),
+        ],
+        invoice_total=9600.0,
+        required_services=[
+            ServiceCategory.FREIGHT_FORWARDER,
+            ServiceCategory.CUSTOMS_BROKER,
+            ServiceCategory.TRANSPORTER,
+        ],
+        status=ShipmentStatus.RFQ_SENT,
+        available_docs=[],
+        assigned_lsps={},
+    ),
+]
+
+
+def _make_quote(
+    quote_id: str,
+    shipment_id: str,
+    lsp_id: str,
+    lsp_name: str,
+    source_channel: ChannelType,
+    original_currency: Currency,
+    freight_amount: float,
+    local_charges: float,
+    customs_fee: float,
+    transit_days: int,
+    valid_days: int,
+    notes: str,
+) -> NormalizedQuote:
+    total_original = round(freight_amount + local_charges + customs_fee, 2)
+    return NormalizedQuote(
+        quote_id=quote_id,
+        shipment_id=shipment_id,
+        lsp_id=lsp_id,
+        lsp_name=lsp_name,
+        source_channel=source_channel,
+        original_currency=original_currency,
+        freight_amount=freight_amount,
+        local_charges=local_charges,
+        customs_fee=customs_fee,
+        total_original=total_original,
+        total_inr=convert_currency(total_original, original_currency, Currency.INR),
+        total_usd=convert_currency(total_original, original_currency, Currency.USD),
+        transit_days=transit_days,
+        valid_until=date.today() + timedelta(days=valid_days),
+        notes=notes,
+    )
+
+
+SEED_QUOTES: List[NormalizedQuote] = [
+    _make_quote(
+        quote_id="QT-2026-001",
+        shipment_id="SHP-2026-001",
+        lsp_id="LSP-FF-002",
+        lsp_name="Coromandel Multimodal Logistics Pvt Ltd",
+        source_channel=ChannelType.EMAIL,
+        original_currency=Currency.USD,
+        freight_amount=2150.0,
+        local_charges=420.0,
+        customs_fee=180.0,
+        transit_days=24,
+        valid_days=14,
+        notes="Direct Chennai -> Hamburg weekly sailing; includes THC & B/L fee",
+    ),
+    _make_quote(
+        quote_id="QT-2026-002",
+        shipment_id="SHP-2026-001",
+        lsp_id="LSP-FF-001",
+        lsp_name="Sahyadri Global Forwarding Pvt Ltd",
+        source_channel=ChannelType.LOGISYS_WEBHOOK,
+        original_currency=Currency.EUR,
+        freight_amount=1980.0,
+        local_charges=380.0,
+        customs_fee=165.0,
+        transit_days=21,
+        valid_days=10,
+        notes="Faster transshipment via Colombo; EUR all-in rate",
+    ),
+    _make_quote(
+        quote_id="QT-2026-003",
+        shipment_id="SHP-2026-003",
+        lsp_id="LSP-FF-003",
+        lsp_name="Indus Meridian Freight Systems",
+        source_channel=ChannelType.LOGISYS_CSV,
+        original_currency=Currency.INR,
+        freight_amount=68000.0,
+        local_charges=19500.0,
+        customs_fee=8500.0,
+        transit_days=6,
+        valid_days=7,
+        notes="Mundra -> Jebel Ali 20GP feeder service; INR billing",
+    ),
+    _make_quote(
+        quote_id="QT-2026-004",
+        shipment_id="SHP-2026-003",
+        lsp_id="LSP-FF-005",
+        lsp_name="Kaveri Ocean & Air Express",
+        source_channel=ChannelType.WHATSAPP,
+        original_currency=Currency.AED,
+        freight_amount=2850.0,
+        local_charges=780.0,
+        customs_fee=350.0,
+        transit_days=5,
+        valid_days=7,
+        notes="Parsed from WhatsApp quote; Jebel Ali priority berth",
+    ),
+]
+
+
+SEED_WORKFLOW_MAPPINGS: List[CompanyWorkflowMapping] = [
+    CompanyWorkflowMapping(
+        company_id="LSP-FF-001",
+        company_name="Sahyadri Global Forwarding Pvt Ltd",
+        channel=ChannelType.LOGISYS_WEBHOOK,
+        header_map={
+            "job_no": "shipment_id",
+            "pol_code": "origin_locode",
+            "pod_code": "destination_locode",
+            "milestone_code": "target_status",
+            "doc_list": "document_refs",
+        },
+        milestone_aliases={
+            "BKG_CONF": "BOOKED",
+            "CART_IN": "CARTING",
+            "SB_FILED": "CUSTOMS_FILED",
+            "LEO": "LEO_GRANTED",
+            "GATEIN": "GATE_IN",
+            "SOB": "VESSEL_SAILED",
+            "POD_DEL": "DELIVERED",
+        },
+        hit_count=18,
+    ),
+    CompanyWorkflowMapping(
+        company_id="LSP-TR-001",
+        company_name="Deccan Container Haulage Pvt Ltd",
+        channel=ChannelType.WHATSAPP,
+        header_map={},
+        milestone_aliases={
+            "stuffed": "CARTING",
+            "carting done": "CARTING",
+            "leo done": "LEO_GRANTED",
+            "leo granted": "LEO_GRANTED",
+            "gate in": "GATE_IN",
+            "gated in": "GATE_IN",
+            "sailed": "VESSEL_SAILED",
+            "vessel sailed": "VESSEL_SAILED",
+            "delivered": "DELIVERED",
+        },
+        hit_count=12,
+    ),
+]
+
+
+SEED_EVENTS: List[AgentEvent] = [
+    AgentEvent(
+        event_id="EVT-2026-0001",
+        event_type="SHIPMENT_CREATED",
+        source_agent="xportpro-workspace",
+        target_agent="partner-matcher-agent",
+        shipment_id="SHP-2026-001",
+        payload={"origin": "INMAA", "destination": "DEHAM", "incoterm": "FOB"},
+        telemetry=CostTelemetry(
+            execution_mode=ExecutionMode.DETERMINISTIC,
+            model_name="none",
+            tokens_in=0,
+            tokens_out=0,
+            estimated_cost_usd=0.0,
+            rule_hit="pydantic_shipment_create",
+        ),
+    ),
+    AgentEvent(
+        event_id="EVT-2026-0002",
+        event_type="MILESTONE_UPDATED",
+        source_agent="logisys-webhook-adapter",
+        target_agent="milestone-coordinator",
+        shipment_id="SHP-2026-001",
+        payload={"from_status": "CARTING", "to_status": "CUSTOMS_FILED"},
+        telemetry=CostTelemetry(
+            execution_mode=ExecutionMode.DETERMINISTIC,
+            model_name="none",
+            tokens_in=0,
+            tokens_out=0,
+            estimated_cost_usd=0.0,
+            rule_hit="state_machine_validate_transition",
+        ),
+    ),
+    AgentEvent(
+        event_id="EVT-2026-0003",
+        event_type="QUOTE_NORMALIZED",
+        source_agent="whatsapp-ingestor",
+        target_agent="quote-comparator",
+        shipment_id="SHP-2026-003",
+        payload={"lsp_id": "LSP-FF-005", "currency": "AED", "total_usd": 1083.62},
+        telemetry=CostTelemetry(
+            execution_mode=ExecutionMode.LLM_FAST,
+            model_name="gemini-2.5-flash",
+            tokens_in=420,
+            tokens_out=110,
+            estimated_cost_usd=0.0006,
+            rule_hit="unseen_whatsapp_quote_fallback",
+        ),
+    ),
+]
+
+
+SEED_TICKETS: List[CoordinationTicket] = [
+    CoordinationTicket(
+        ticket_id="TKT-2026-0001",
+        shipment_id="SHP-2026-001",
+        title="Shipping Bill pending for LEO_GRANTED milestone",
+        description="Shipment SHP-2026-001 is at CUSTOMS_FILED. CHA (LSP-CHA-003) must upload shipping_bill before LEO_GRANTED can be recorded.",
+        created_by_agent="milestone-coordinator",
+        assigned_to_agent="LSP-CHA-003",
+        severity=TicketSeverity.INFO,
+        status=TicketStatus.OPEN,
+        telemetry=CostTelemetry(
+            execution_mode=ExecutionMode.DETERMINISTIC,
+            model_name="none",
+            tokens_in=0,
+            tokens_out=0,
+            estimated_cost_usd=0.0,
+            rule_hit="fsm_required_docs_check",
+        ),
+    ),
+]
