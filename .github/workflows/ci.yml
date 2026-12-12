@@ -1,0 +1,23 @@
+name: LogiBridge Contract & Schema CI
+
+on:
+  push:
+    branches: [ main, "feat/**", "task/**", "chore/**" ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install minimal schema test dependencies
+        run: pip install pydantic
+      - name: Verify schemas and agentic deterministic tests
+        run: |
+          python -c "import backend.schemas as s; print('Loaded schemas:', len(s.__all__))"
+          python -m backend.agents.test_agentic
+          python -m unittest docs/test_contracts.py -v

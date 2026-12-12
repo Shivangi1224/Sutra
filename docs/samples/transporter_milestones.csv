@@ -1,0 +1,5 @@
+shipment_id,milestone_status,actor_role,vehicle_no,package_count,event_time_utc,idempotency_key
+SHP-1001,CARTING,transporter,MH04-AB-1234,20,2026-12-12T08:15:00Z,csv-shp1001-carting-01
+SHP-1001,CUSTOMS_FILED,customs_broker,,20,2026-12-12T09:40:00Z,csv-shp1001-customs-01
+SHP-1001,LEO_GRANTED,customs_broker,,20,2026-12-12T11:10:00Z,csv-shp1001-leo-01
+SHP-UNKNOWN,CARTING,transporter,MH12-ZZ-9999,twenty,2026-12-12T12:00:00Z,csv-bad-row-01

@@ -1,0 +1,26 @@
+[
+  {
+    "id": "wa-1",
+    "channel": "whatsapp",
+    "sender": "Ramesh (Western Road Cargo)",
+    "raw_text": "Bhai truck MH04-AB-1234 stuck at Panvel toll, 6 hr jam, JNPT gate-in delayed for SHP-1001"
+  },
+  {
+    "id": "wa-2",
+    "channel": "whatsapp",
+    "sender": "ABC Textiles Coordinator",
+    "raw_text": "bhai 1000 pcs cotton tshirts ready pune warehouse tomorrow 4pm dubai jebel ali 250kg approx 20 ctns invoice tonight"
+  },
+  {
+    "id": "wa-3",
+    "channel": "whatsapp",
+    "sender": "SafeStore CFS Clerk",
+    "raw_text": "SHP-1001 received at SafeStore CFS, counted 18 cartons only, 2 cartons short from MH04-AB-1234"
+  },
+  {
+    "id": "wa-4",
+    "channel": "email",
+    "sender": "Mumbai Freight Solutions",
+    "raw_text": "Quote for SHP-1001 INNSA to AEJEA 20GP: Ocean freight INR 42,000, Origin THC INR 8,500, BL fee INR 3,500. Transit 6 days. Valid 7 days. Destination THC at actuals."
+  }
+]

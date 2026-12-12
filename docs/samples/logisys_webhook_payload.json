@@ -1,0 +1,14 @@
+{
+  "company_id": "LSP-FF-001",
+  "company_name": "Mumbai Freight Solutions",
+  "channel": "logisys_webhook",
+  "shipment_id": "SHP-1001",
+  "raw_payload": {
+    "job_no": "LS-EXP-2026-8841",
+    "milestone_code": "GATE_IN",
+    "locode": "INNSA",
+    "container_no": "MSCU4829104",
+    "event_time_utc": "2026-12-12T10:30:00Z",
+    "idempotency_key": "logisys-shp1001-gatein-01"
+  }
+}
