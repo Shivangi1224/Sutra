@@ -1,4 +1,4 @@
-"""Optional tiered fast-LLM helper (only invoked when deterministic code cannot parse)."""
+"""Local Ollama (RTX 5060 qwen2.5:7b) + optional Gemini fallback client."""
 
 import json
 import os
@@ -8,29 +8,51 @@ import httpx
 
 
 class LLMUnavailableError(RuntimeError):
-    """Raised when no LLM API key is configured or the upstream call fails."""
+    """Raised when neither local Ollama nor a cloud fallback key is reachable."""
 
 
-# Approximate Gemini Flash pricing per 1M tokens (USD)
 FLASH_INPUT_COST_PER_M = 0.075
 FLASH_OUTPUT_COST_PER_M = 0.30
 
 
-def call_fast_llm_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any], int, int, float]:
-    """Call Gemini Flash in JSON mode. Never called unless deterministic parsing fails."""
+def _call_ollama_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any], int, int, float, str]:
+    ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
+    model = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
+    url = f"{ollama_url}/api/chat"
+    body = {
+        "model": model,
+        "format": "json",
+        "stream": False,
+        "options": {"temperature": 0.0},
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_text},
+        ],
+    }
+
+    with httpx.Client(timeout=15.0) as client:
+        resp = client.post(url, json=body)
+        resp.raise_for_status()
+        data = resp.json()
+
+    content = data["message"]["content"]
+    tokens_in = int(data.get("prompt_eval_count", 0))
+    tokens_out = int(data.get("eval_count", 0))
+    # Local RTX 5060 inference has $0.000 API token cost
+    return json.loads(content), tokens_in, tokens_out, 0.0, f"ollama:{model}"
+
+
+def _call_gemini_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any], int, int, float, str]:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise LLMUnavailableError("GEMINI_API_KEY not set; deterministic fallback only")
+        raise LLMUnavailableError("No local Ollama reachable and GEMINI_API_KEY not set")
 
     model = os.getenv("GEMINI_FAST_MODEL", "gemini-2.0-flash")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     body = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-        "generationConfig": {
-            "temperature": 0.0,
-            "responseMimeType": "application/json",
-        },
+        "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
     }
 
     with httpx.Client(timeout=15.0) as client:
@@ -47,4 +69,17 @@ def call_fast_llm_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, An
         + (tokens_out / 1_000_000) * FLASH_OUTPUT_COST_PER_M,
         6,
     )
-    return json.loads(text), tokens_in, tokens_out, cost_usd
+    return json.loads(text), tokens_in, tokens_out, cost_usd, model
+
+
+def call_fast_llm_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any], int, int, float]:
+    """Try local Ollama (qwen2.5:7b) first; fall back to Gemini or raise LLMUnavailableError."""
+    try:
+        parsed, tin, tout, cost, _ = _call_ollama_json(system_prompt, user_text)
+        return parsed, tin, tout, cost
+    except Exception:
+        try:
+            parsed, tin, tout, cost, _ = _call_gemini_json(system_prompt, user_text)
+            return parsed, tin, tout, cost
+        except Exception as exc:
+            raise LLMUnavailableError(f"Ollama and cloud LLM unavailable: {exc}") from exc

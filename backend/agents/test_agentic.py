@@ -179,3 +179,119 @@ def test_smart_matching_and_quote_normalization() -> None:
     assert quote.total_original == 2170.0
     assert quote.total_usd == 2170.0
     assert quote.total_inr == 183365.0
+
+
+def test_nlp_intent_to_rfq_and_why_matched() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+
+    rfq, telemetry = orch.nlp.parse_intent_to_rfq(
+        "Need 40HC cotton textile freight forwarder from JNPT to Hamburg",
+        default_shipment_id="SHP-1001",
+    )
+    assert rfq.origin_locode == "INNSA"
+    assert rfq.destination_locode == "DEHAM"
+    assert rfq.container_type == "40HC"
+    assert rfq.cargo_category == "Textiles"
+    assert telemetry.estimated_cost_usd == 0.0
+
+    lsp = LSPProfile(
+        lsp_id="LSP-FWD-MUM-01",
+        company_name="Seaways Global Logistics Pvt Ltd",
+        service_category=ServiceCategory.FREIGHT_FORWARDER,
+        supported_locodes=["INNSA", "DEHAM"],
+        trade_lanes=["INNSA-DEHAM"],
+        cargo_specialties=["Textiles"],
+        certifications=["AEO"],
+        hs_track_records={"6109": 42},
+        quote_variance_pct=1.8,
+        free_detention_days=14,
+        surcharges_itemized=True,
+        avg_sla_score=94.0,
+        on_time_rate=0.96,
+        preferred_channel=ChannelType.EMAIL,
+    )
+    matches = orch.matching.match_partners(rfq, [lsp])
+    explained = orch.nlp.explain_matches(rfq, matches, hs_chapter="6109")
+    assert "HS-6109: 42 clearances" in (explained[0].ai_tradeoff_summary or "")
+    assert "14d free detention" in (explained[0].ai_tradeoff_summary or "")
+
+
+def test_hinglish_paste_to_confirm() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+
+    proposal, telemetry = orch.paste_confirm.propose(
+        "Bhaiya SHP-1001 MH04AB1234 100 cartons 1320 kgs port pahunch gaya"
+    )
+    assert proposal.requires_human_confirmation is True
+    assert proposal.proposed_fields["shipment_id"] == "SHP-1001"
+    assert proposal.proposed_fields["vehicle_no"] == "MH04AB1234"
+    assert proposal.proposed_fields["package_count"] == 100
+    assert proposal.proposed_fields["gross_weight_kg"] == 1320.0
+    assert proposal.proposed_fields["target_status"] == ShipmentStatus.GATE_IN.value
+    assert telemetry.estimated_cost_usd == 0.0
+
+
+def test_one_click_rfq_dispatch_and_whatsapp_webhook() -> None:
+    bus = AgentEventBus()
+    orch = AgenticOrchestrator(bus=bus)
+    shipment = _sample_shipment()
+
+    lsps = [
+        LSPProfile(
+            lsp_id="LSP-FWD-MUM-01",
+            company_name="Seaways Global Logistics Pvt Ltd",
+            service_category=ServiceCategory.FREIGHT_FORWARDER,
+            supported_locodes=["INNSA", "DEHAM"],
+            trade_lanes=["INNSA-DEHAM"],
+            cargo_specialties=["Textiles"],
+            avg_sla_score=94.0,
+            on_time_rate=0.96,
+            preferred_channel=ChannelType.EMAIL,
+        ),
+        LSPProfile(
+            lsp_id="LSP-CHA-INNSA-01",
+            company_name="Apex Customs",
+            service_category=ServiceCategory.CUSTOMS_BROKER,
+            supported_locodes=["INNSA"],
+            trade_lanes=["INNSA-DEHAM"],
+            cargo_specialties=["Textiles"],
+            avg_sla_score=91.0,
+            on_time_rate=0.93,
+            preferred_channel=ChannelType.WHATSAPP,
+        ),
+    ]
+
+    receipts = orch.dispatcher.dispatch_one_click_rfq(
+        shipment,
+        lsps,
+        channels=[ChannelType.EMAIL, ChannelType.WHATSAPP, ChannelType.LOGISYS_WEBHOOK],
+    )
+    assert len(receipts) == 2
+    assert receipts[0].status == "simulated_sent"
+    assert receipts[1].channel == ChannelType.WHATSAPP
+
+    wa_webhook = {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {
+                                    "from": "LSP-CHA-INNSA-01",
+                                    "text": {"body": "SHP-2026-001 LEO granted today"},
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    ingest_req = orch.dispatcher.parse_whatsapp_cloud_webhook(wa_webhook)
+    res = orch.ingestion.ingest(ingest_req)
+    assert res["kind"] == "milestone"
+    assert res["parsed"]["target_status"] == ShipmentStatus.LEO_GRANTED.value
+

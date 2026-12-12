@@ -60,12 +60,19 @@ class SmartMatchingAgent:
             if lsp.certifications:
                 reasons.append(f"Certifications: {', '.join(lsp.certifications)}")
 
+            variance_penalty = min(10.0, lsp.quote_variance_pct * 1.2)
+            detention_bonus = 4.0 if lsp.free_detention_days >= 10 else 0.0
+            if lsp.surcharges_itemized:
+                reasons.append("Itemized surcharges (no hidden THC/BL)")
+
             raw_score = (
                 0.40 * lsp.avg_sla_score
                 + 0.35 * (lsp.on_time_rate * 100.0)
                 + lane_bonus
                 + cargo_bonus
                 + cert_bonus
+                + detention_bonus
+                - variance_penalty
             )
             score = round(min(100.0, raw_score), 2)
             summary = (
