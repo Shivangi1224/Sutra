@@ -1,11 +1,13 @@
-"""Verified LSP Discovery, Smart Partner Matching, and Normalized Quotes endpoints."""
+"""Verified LSP Discovery (Capability Graph), Smart Partner Matching, and Normalized Quotes endpoints."""
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
+from backend.agents.orchestrator import default_orchestrator
 from backend.core.events import record_event
-from backend.core.validators import score_lsp_match
+from backend.core.validators import check_lsp_capability, score_lsp_match
 from backend.db.database import get_session
 from backend.db.models import LSPTable, QuoteTable, ShipmentTable
 from backend.schemas.common import ServiceCategory
@@ -24,35 +26,87 @@ def list_lsps(
     origin: Optional[str] = Query(default=None, description="Origin UN/LOCODE filter"),
     destination: Optional[str] = Query(default=None, description="Destination UN/LOCODE filter"),
     category: Optional[ServiceCategory] = Query(default=None, description="LSP service category"),
+    hs_prefix: Optional[str] = Query(default=None, description="HS chapter/prefix e.g. 6109, 0804, 3004"),
+    cert: Optional[str] = Query(default=None, description="Required certification e.g. AEO, APEDA, GDP, IMDG"),
+    max_variance_pct: Optional[float] = Query(default=None, ge=0.0, description="Max quote-to-invoice variance %"),
+    surcharges_itemized: Optional[bool] = Query(default=None, description="Require upfront itemized surcharges"),
     session: Session = Depends(get_session),
 ) -> List[LSPProfile]:
-    stmt = select(LSPTable)
-    if category is not None:
-        stmt = stmt.where(LSPTable.service_category == category.value)
-
-    rows = session.exec(stmt).all()
+    rows = session.exec(select(LSPTable)).all()
     profiles = [row.to_schema() for row in rows]
-
-    origin_norm = origin.strip().upper() if origin else None
-    dest_norm = destination.strip().upper() if destination else None
 
     filtered: List[LSPProfile] = []
     for profile in profiles:
-        if origin_norm and dest_norm:
-            lane = f"{origin_norm}-{dest_norm}"
-            if (
-                lane not in profile.trade_lanes
-                and origin_norm not in profile.supported_locodes
-            ):
-                continue
-        elif origin_norm and origin_norm not in profile.supported_locodes:
+        if surcharges_itemized is not None and profile.surcharges_itemized != surcharges_itemized:
             continue
-        elif dest_norm and dest_norm not in profile.supported_locodes:
-            continue
-        filtered.append(profile)
+        eligible, _reasons = check_lsp_capability(
+            profile,
+            origin=origin,
+            destination=destination,
+            category=category.value if category else None,
+            hs_prefix=hs_prefix,
+            required_cert=cert,
+            max_variance_pct=max_variance_pct,
+        )
+        if eligible:
+            filtered.append(profile)
 
-    filtered.sort(key=lambda item: item.avg_sla_score, reverse=True)
+    filtered.sort(key=lambda item: (item.avg_sla_score - item.quote_variance_pct), reverse=True)
     return filtered
+
+
+@router.get("/api/lsps/capability-check")
+def check_capability_graph(
+    origin: Optional[str] = Query(default=None),
+    destination: Optional[str] = Query(default=None),
+    category: Optional[ServiceCategory] = Query(default=None),
+    hs_prefix: Optional[str] = Query(default=None),
+    cert: Optional[str] = Query(default=None),
+    max_variance_pct: Optional[float] = Query(default=None, ge=0.0),
+    session: Session = Depends(get_session),
+) -> Dict[str, Any]:
+    """Return eligible LSPs plus explicitly disqualified LSPs with deterministic reasons."""
+    rows = session.exec(select(LSPTable)).all()
+    eligible_list: List[Dict[str, Any]] = []
+    disqualified_list: List[Dict[str, Any]] = []
+
+    for row in rows:
+        profile = row.to_schema()
+        eligible, reasons = check_lsp_capability(
+            profile,
+            origin=origin,
+            destination=destination,
+            category=category.value if category else None,
+            hs_prefix=hs_prefix,
+            required_cert=cert,
+            max_variance_pct=max_variance_pct,
+        )
+        entry = {
+            "lsp_id": profile.lsp_id,
+            "company_name": profile.company_name,
+            "service_category": profile.service_category.value,
+            "eligible": eligible,
+            "disqualification_reasons": reasons,
+            "hs_track_records": profile.hs_track_records,
+            "quote_variance_pct": profile.quote_variance_pct,
+        }
+        if eligible:
+            eligible_list.append(entry)
+        else:
+            disqualified_list.append(entry)
+
+    return {
+        "eligible_count": len(eligible_list),
+        "disqualified_count": len(disqualified_list),
+        "eligible": eligible_list,
+        "disqualified": disqualified_list,
+    }
+
+
+class NLPMatchRequest(BaseModel):
+    query: str = Field(..., min_length=3)
+    shipment_id: str = "SHP-1001"
+    hs_chapter: Optional[str] = None
 
 
 @router.post("/api/match", response_model=List[PartnerMatchResult])
@@ -65,6 +119,7 @@ def match_partners(
     ).all()
     results = [score_lsp_match(row.to_schema(), payload) for row in rows]
     results.sort(key=lambda r: r.match_score, reverse=True)
+    results = default_orchestrator.nlp.explain_matches(payload, results)
 
     record_event(
         session,
@@ -82,6 +137,44 @@ def match_partners(
     )
     session.commit()
     return results
+
+
+@router.post("/api/match/nlp")
+def match_partners_nlp(
+    payload: NLPMatchRequest,
+    session: Session = Depends(get_session),
+) -> Dict[str, Any]:
+    """Convert natural-language request via NLPIntentExplainerAgent (Ollama fallback) and rank LSPs."""
+    rfq, telemetry = default_orchestrator.nlp.parse_intent_to_rfq(
+        payload.query,
+        default_shipment_id=payload.shipment_id,
+    )
+    rows = session.exec(
+        select(LSPTable).where(LSPTable.service_category == rfq.service_category.value)
+    ).all()
+    results = [score_lsp_match(row.to_schema(), rfq) for row in rows]
+    results.sort(key=lambda r: r.match_score, reverse=True)
+    results = default_orchestrator.nlp.explain_matches(rfq, results, hs_chapter=payload.hs_chapter)
+
+    record_event(
+        session,
+        event_type="NLP_PARTNER_MATCHED",
+        source_agent="nlp-intent-explainer-agent",
+        target_agent="xportpro-workspace",
+        shipment_id=rfq.shipment_id,
+        payload={
+            "query": payload.query,
+            "parsed_rfq": rfq.model_dump(mode="json"),
+            "matched_count": len(results),
+        },
+        telemetry=telemetry,
+    )
+    session.commit()
+    return {
+        "parsed_rfq": rfq.model_dump(mode="json"),
+        "telemetry": telemetry.model_dump(mode="json"),
+        "matches": [m.model_dump(mode="json") for m in results],
+    }
 
 
 @router.get("/api/shipments/{shipment_id}/quotes", response_model=List[NormalizedQuote])

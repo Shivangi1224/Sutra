@@ -73,16 +73,29 @@ class PasteConfirmAgent:
         # Fallback to local Ollama qwen2.5:7b only if deterministic code found < 2 fields
         if len(proposed) < 2:
             prompt = (
-                "Extract export logistics fields from Hinglish/WhatsApp text as JSON: "
-                "shipment_id, vehicle_no, package_count (int), gross_weight_kg (float), "
-                "target_status, currency, quoted_amount (float), notes."
+                "Extract export logistics fields from Hinglish/WhatsApp text as JSON. "
+                "Use null (never 'N/A' or 0) for missing fields. Keys: "
+                "shipment_id, vehicle_no, package_count (int or null), gross_weight_kg (float or null), "
+                "target_status (one of CARTING, CUSTOMS_FILED, LEO_GRANTED, GATE_IN, VESSEL_SAILED, DELIVERED, or null), "
+                "currency (INR|USD|EUR|AED or null), quoted_amount (float or null), notes (short English summary)."
             )
+            valid_statuses = {s.value for s in ShipmentStatus}
             try:
                 ai_data, tin, tout, cost = call_fast_llm_json(prompt, raw_text)
                 for k, v in ai_data.items():
-                    if v is not None and k not in proposed:
-                        proposed[k] = v
-                        low_confidence.append(k)
+                    if k in proposed or v is None:
+                        continue
+                    if isinstance(v, str) and v.strip().upper() in {"", "N/A", "NA", "NONE", "NULL", "UNKNOWN"}:
+                        continue
+                    if isinstance(v, (int, float)) and v <= 0:
+                        continue
+                    if k == "target_status":
+                        upper_s = str(v).strip().upper()
+                        if upper_s not in valid_statuses:
+                            continue
+                        v = upper_s
+                    proposed[k] = v
+                    low_confidence.append(k)
                 telemetry = CostTelemetry(
                     execution_mode=ExecutionMode.LLM_FAST,
                     model_name="qwen2.5:7b",

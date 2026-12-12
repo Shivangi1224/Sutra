@@ -2,18 +2,71 @@
 
 import csv
 import io
-from typing import Any, Dict
+from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
 from sqlmodel import Session
 
+from backend.agents.orchestrator import default_orchestrator
 from backend.core.events import record_event
 from backend.core.validators import parse_channel_deterministically
 from backend.db.database import get_session
 from backend.db.models import ShipmentTable, WorkflowMappingTable
 from backend.schemas.agent_bus import ChannelIngestRequest
+from backend.schemas.common import ChannelType
+from backend.schemas.sutra import PasteConfirmProposal
 
 router = APIRouter(tags=["Ingestion & Softlink Adapter"])
+
+
+class PasteConfirmRequest(BaseModel):
+    raw_text: str
+    company_id: str = "LSP-TR-001"
+    shipment_id: str | None = None
+
+
+@router.post("/api/webhooks/whatsapp")
+def whatsapp_webhook(
+    payload: Dict[str, Any],
+    session: Session = Depends(get_session),
+) -> Dict[str, Any]:
+    """Inbound WhatsApp Cloud API webhook bridged via ChannelDispatchAgent & deterministic parser."""
+    ingest_req = default_orchestrator.dispatcher.parse_whatsapp_cloud_webhook(payload)
+    if payload.get("company_id"):
+        ingest_req.company_id = str(payload["company_id"])
+    if payload.get("shipment_id"):
+        ingest_req.shipment_id = str(payload["shipment_id"])
+    return ingest_channel_message(ingest_req, session)
+
+
+@router.post("/api/ai/paste-confirm", response_model=PasteConfirmProposal)
+def paste_confirm(
+    payload: PasteConfirmRequest,
+    session: Session = Depends(get_session),
+) -> PasteConfirmProposal:
+    """Extract WhatsApp/Hinglish text via PasteConfirmAgent (regex first, Ollama qwen2.5:7b fallback)."""
+    proposal, telemetry = default_orchestrator.paste_confirm.propose(payload.raw_text)
+    if payload.shipment_id and "shipment_id" not in proposal.proposed_fields:
+        proposal.proposed_fields["shipment_id"] = payload.shipment_id
+        proposal.low_confidence_fields = [
+            f for f in proposal.low_confidence_fields if f != "shipment_id"
+        ]
+
+    record_event(
+        session,
+        event_type="PASTE_CONFIRM_PROPOSED",
+        source_agent="paste-confirm-agent",
+        target_agent="exporter-workspace",
+        shipment_id=str(proposal.proposed_fields.get("shipment_id") or payload.shipment_id or "UNASSIGNED"),
+        payload={
+            "proposed_fields": proposal.proposed_fields,
+            "low_confidence_fields": proposal.low_confidence_fields,
+        },
+        telemetry=telemetry,
+    )
+    session.commit()
+    return proposal
 
 
 @router.post("/api/ingest/channel")
