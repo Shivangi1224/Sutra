@@ -1,8 +1,9 @@
-"""Local Ollama (RTX 5060 qwen2.5:7b) + optional Gemini fallback client."""
+"""Local Ollama (RTX 5060 qwen2.5:7b + nomic-embed-text) + optional Gemini fallback client."""
 
 import json
+import math
 import os
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -13,6 +14,8 @@ class LLMUnavailableError(RuntimeError):
 
 FLASH_INPUT_COST_PER_M = 0.075
 FLASH_OUTPUT_COST_PER_M = 0.30
+
+_EMBED_CACHE: Dict[str, List[float]] = {}
 
 
 def _call_ollama_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any], int, int, float, str]:
@@ -83,3 +86,41 @@ def call_fast_llm_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, An
             return parsed, tin, tout, cost
         except Exception as exc:
             raise LLMUnavailableError(f"Ollama and cloud LLM unavailable: {exc}") from exc
+
+
+def get_embedding(text: str) -> Tuple[Optional[List[float]], str]:
+    """Fetch and cache embeddings from local Ollama nomic-embed-text ($0.000)."""
+    cleaned = text.strip().lower()
+    if not cleaned:
+        return None, "empty"
+    if cleaned in _EMBED_CACHE:
+        return _EMBED_CACHE[cleaned], "cache:nomic-embed-text"
+
+    ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
+    embed_model = os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text")
+    try:
+        with httpx.Client(timeout=8.0) as client:
+            resp = client.post(
+                f"{ollama_url}/api/embeddings",
+                json={"model": embed_model, "prompt": text, "keep_alive": "30m"},
+            )
+            resp.raise_for_status()
+            vec = resp.json().get("embedding")
+            if isinstance(vec, list) and vec:
+                _EMBED_CACHE[cleaned] = vec
+                return vec, f"ollama:{embed_model}"
+    except Exception:
+        pass
+    return None, "fallback:token_overlap"
+
+
+def cosine_similarity(vec_a: Optional[List[float]], vec_b: Optional[List[float]]) -> float:
+    """Compute cosine similarity between two equal-length embedding vectors."""
+    if not vec_a or not vec_b or len(vec_a) != len(vec_b):
+        return 0.0
+    dot = sum(a * b for a, b in zip(vec_a, vec_b))
+    norm_a = math.sqrt(sum(a * a for a in vec_a))
+    norm_b = math.sqrt(sum(b * b for b in vec_b))
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return max(0.0, min(1.0, dot / (norm_a * norm_b)))
