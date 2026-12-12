@@ -86,6 +86,21 @@ class EndToEndRBACSmokeTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(len(resp.json()) >= 1)
 
+        nlp = self.client.post(
+            "/api/match/nlp",
+            json={
+                "query": "Need 20GP textile forwarder from JNPT to Jebel Ali",
+                "shipment_id": sid,
+                "hs_chapter": "6109",
+            },
+        )
+        self.assertEqual(nlp.status_code, 200)
+        body = nlp.json()
+        self.assertEqual(body["parsed_rfq"]["origin_locode"], "INNSA")
+        self.assertEqual(body["parsed_rfq"]["destination_locode"], "AEJEA")
+        if body["matches"]:
+            self.assertTrue(bool(body["matches"][0]["ai_tradeoff_summary"]))
+
     def test_05_quote_lock_blocks_rate_drift(self) -> None:
         shipments = self.client.get("/api/shipments").json()
         sid = shipments[0]["shipment_id"]

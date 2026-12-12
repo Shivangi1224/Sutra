@@ -12,7 +12,8 @@ Owned by **Orchestrator (`@mihirkamat03`)**. To request a change, open an issue 
 
 ## 2. Verified LSP Discovery & Quotes (Backend + Agentic + Frontend)
 - `GET /api/lsps?origin=INNSA&destination=DEHAM&category=freight_forwarder` -> `List[LSPProfile]`
-- `POST /api/match` (body: `RFQDispatchRequest`) -> `List[PartnerMatchResult]`
+- `POST /api/match` (body: `RFQDispatchRequest`) -> `List[PartnerMatchResult]` (includes `ai_tradeoff_summary` Why-Matched tags)
+- `POST /api/match/nlp` (body: `{ "query": str, "shipment_id": str, "hs_chapter": str? }`) -> `{ "parsed_rfq", "telemetry", "matches" }`
 - `GET /api/shipments/{shipment_id}/quotes` -> `List[NormalizedQuote]`
 
 ## 3. Ambient Channel Ingestion & Softlink Adapters (Agentic + Frontend)

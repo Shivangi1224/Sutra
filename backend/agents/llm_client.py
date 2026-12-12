@@ -30,7 +30,7 @@ def _call_ollama_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any
         ],
     }
 
-    with httpx.Client(timeout=15.0) as client:
+    with httpx.Client(timeout=httpx.Timeout(45.0, connect=3.0)) as client:
         resp = client.post(url, json=body)
         resp.raise_for_status()
         data = resp.json()
@@ -55,7 +55,7 @@ def _call_gemini_json(system_prompt: str, user_text: str) -> Tuple[Dict[str, Any
         "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
     }
 
-    with httpx.Client(timeout=15.0) as client:
+    with httpx.Client(timeout=httpx.Timeout(45.0, connect=3.0)) as client:
         resp = client.post(url, json=body)
         resp.raise_for_status()
         data = resp.json()

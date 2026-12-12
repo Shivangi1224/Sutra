@@ -2,8 +2,10 @@
 
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
+from backend.agents.orchestrator import default_orchestrator
 from backend.core.events import record_event
 from backend.core.validators import check_lsp_capability, score_lsp_match
 from backend.db.database import get_session
@@ -101,6 +103,12 @@ def check_capability_graph(
     }
 
 
+class NLPMatchRequest(BaseModel):
+    query: str = Field(..., min_length=3)
+    shipment_id: str = "SHP-1001"
+    hs_chapter: Optional[str] = None
+
+
 @router.post("/api/match", response_model=List[PartnerMatchResult])
 def match_partners(
     payload: RFQDispatchRequest,
@@ -111,6 +119,7 @@ def match_partners(
     ).all()
     results = [score_lsp_match(row.to_schema(), payload) for row in rows]
     results.sort(key=lambda r: r.match_score, reverse=True)
+    results = default_orchestrator.nlp.explain_matches(payload, results)
 
     record_event(
         session,
@@ -128,6 +137,44 @@ def match_partners(
     )
     session.commit()
     return results
+
+
+@router.post("/api/match/nlp")
+def match_partners_nlp(
+    payload: NLPMatchRequest,
+    session: Session = Depends(get_session),
+) -> Dict[str, Any]:
+    """Convert natural-language request via NLPIntentExplainerAgent (Ollama fallback) and rank LSPs."""
+    rfq, telemetry = default_orchestrator.nlp.parse_intent_to_rfq(
+        payload.query,
+        default_shipment_id=payload.shipment_id,
+    )
+    rows = session.exec(
+        select(LSPTable).where(LSPTable.service_category == rfq.service_category.value)
+    ).all()
+    results = [score_lsp_match(row.to_schema(), rfq) for row in rows]
+    results.sort(key=lambda r: r.match_score, reverse=True)
+    results = default_orchestrator.nlp.explain_matches(rfq, results, hs_chapter=payload.hs_chapter)
+
+    record_event(
+        session,
+        event_type="NLP_PARTNER_MATCHED",
+        source_agent="nlp-intent-explainer-agent",
+        target_agent="xportpro-workspace",
+        shipment_id=rfq.shipment_id,
+        payload={
+            "query": payload.query,
+            "parsed_rfq": rfq.model_dump(mode="json"),
+            "matched_count": len(results),
+        },
+        telemetry=telemetry,
+    )
+    session.commit()
+    return {
+        "parsed_rfq": rfq.model_dump(mode="json"),
+        "telemetry": telemetry.model_dump(mode="json"),
+        "matches": [m.model_dump(mode="json") for m in results],
+    }
 
 
 @router.get("/api/shipments/{shipment_id}/quotes", response_model=List[NormalizedQuote])

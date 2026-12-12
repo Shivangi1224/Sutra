@@ -8,6 +8,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from backend.agents.orchestrator import default_orchestrator
 from backend.core.events import record_event
 from backend.core.validators import parse_channel_deterministically
 from backend.db.database import get_session
@@ -30,25 +31,12 @@ def whatsapp_webhook(
     payload: Dict[str, Any],
     session: Session = Depends(get_session),
 ) -> Dict[str, Any]:
-    """Inbound WhatsApp Cloud API webhook bridged to deterministic parser & AgentEvent log."""
-    raw_text = ""
-    if "entry" in payload:
-        try:
-            msg = payload["entry"][0]["changes"][0]["value"]["messages"][0]
-            raw_text = msg.get("text", {}).get("body", "")
-        except (IndexError, KeyError, TypeError):
-            raw_text = str(payload)
-    else:
-        raw_text = str(payload.get("raw_text") or payload.get("body") or payload)
-
-    company_id = str(payload.get("company_id", "LSP-TR-001"))
-    shipment_id = payload.get("shipment_id")
-    ingest_req = ChannelIngestRequest(
-        company_id=company_id,
-        shipment_id=shipment_id,
-        channel=ChannelType.WHATSAPP,
-        raw_text=raw_text,
-    )
+    """Inbound WhatsApp Cloud API webhook bridged via ChannelDispatchAgent & deterministic parser."""
+    ingest_req = default_orchestrator.dispatcher.parse_whatsapp_cloud_webhook(payload)
+    if payload.get("company_id"):
+        ingest_req.company_id = str(payload["company_id"])
+    if payload.get("shipment_id"):
+        ingest_req.shipment_id = str(payload["shipment_id"])
     return ingest_channel_message(ingest_req, session)
 
 
@@ -57,34 +45,28 @@ def paste_confirm(
     payload: PasteConfirmRequest,
     session: Session = Depends(get_session),
 ) -> PasteConfirmProposal:
-    """Extract WhatsApp/Hinglish text into confirmable chips without auto-writing shipment state."""
-    mapping_row = session.get(WorkflowMappingTable, payload.company_id)
-    mapping_schema = mapping_row.to_schema() if mapping_row else None
-    ingest_req = ChannelIngestRequest(
-        company_id=payload.company_id,
-        shipment_id=payload.shipment_id,
-        channel=ChannelType.WHATSAPP,
-        raw_text=payload.raw_text,
-    )
-    parsed, _telemetry = parse_channel_deterministically(ingest_req, mapping_schema)
+    """Extract WhatsApp/Hinglish text via PasteConfirmAgent (regex first, Ollama qwen2.5:7b fallback)."""
+    proposal, telemetry = default_orchestrator.paste_confirm.propose(payload.raw_text)
+    if payload.shipment_id and "shipment_id" not in proposal.proposed_fields:
+        proposal.proposed_fields["shipment_id"] = payload.shipment_id
+        proposal.low_confidence_fields = [
+            f for f in proposal.low_confidence_fields if f != "shipment_id"
+        ]
 
-    proposed_fields: Dict[str, Any] = {
-        k: v
-        for k, v in parsed.items()
-        if k not in {"company_id", "channel", "raw_text", "needs_llm_fallback"} and v is not None
-    }
-    low_confidence: List[str] = []
-    if not proposed_fields.get("detected_milestone"):
-        low_confidence.append("detected_milestone")
-    if not proposed_fields.get("shipment_id"):
-        low_confidence.append("shipment_id")
-
-    return PasteConfirmProposal(
-        raw_text=payload.raw_text,
-        proposed_fields=proposed_fields,
-        low_confidence_fields=low_confidence,
-        requires_human_confirmation=True,
+    record_event(
+        session,
+        event_type="PASTE_CONFIRM_PROPOSED",
+        source_agent="paste-confirm-agent",
+        target_agent="exporter-workspace",
+        shipment_id=str(proposal.proposed_fields.get("shipment_id") or payload.shipment_id or "UNASSIGNED"),
+        payload={
+            "proposed_fields": proposal.proposed_fields,
+            "low_confidence_fields": proposal.low_confidence_fields,
+        },
+        telemetry=telemetry,
     )
+    session.commit()
+    return proposal
 
 
 @router.post("/api/ingest/channel")

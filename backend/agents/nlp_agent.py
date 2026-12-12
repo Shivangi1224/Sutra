@@ -33,6 +33,19 @@ PORT_ALIASES: Dict[str, str] = {
 }
 
 CONTAINER_RE = re.compile(r"\b(20GP|40HC|40GP|LCL|20FT|40FT)\b", re.IGNORECASE)
+LOCODE_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{3}$")
+
+
+def _normalize_locode(raw_val: Optional[str], fallback: str) -> str:
+    if not raw_val:
+        return fallback
+    cleaned = str(raw_val).strip()
+    lowered = cleaned.lower()
+    for alias, code in PORT_ALIASES.items():
+        if alias in lowered:
+            return code
+    upper = cleaned.upper()
+    return upper if LOCODE_RE.match(upper) else fallback
 
 
 class NLPIntentExplainerAgent:
@@ -94,13 +107,18 @@ class NLPIntentExplainerAgent:
 
         if not origin or not destination:
             prompt = (
-                "Extract RFQ JSON with keys: origin_locode (5-char UN/LOCODE), "
-                "destination_locode (5-char UN/LOCODE), service_category, container_type, cargo_category."
+                "Extract RFQ JSON with keys: origin_locode (must be one of INNSA, INMUN, INMAA, INTKD), "
+                "destination_locode (must be one of DEHAM, AEJEA, NLRTM, USNYC), "
+                "service_category (freight_forwarder|customs_broker|transporter|warehouse), "
+                "container_type (20GP|40HC|LCL), cargo_category."
             )
             try:
                 ai_data, tin, tout, cost = call_fast_llm_json(prompt, natural_text)
-                origin = origin or str(ai_data.get("origin_locode") or "INNSA").upper()
-                destination = destination or str(ai_data.get("destination_locode") or "DEHAM").upper()
+                origin = origin or _normalize_locode(ai_data.get("origin_locode"), "INNSA")
+                destination = destination or _normalize_locode(ai_data.get("destination_locode"), "AEJEA")
+                raw_cat = str(ai_data.get("service_category") or "").strip().lower()
+                if raw_cat in {c.value for c in ServiceCategory}:
+                    category = ServiceCategory(raw_cat)
                 container = str(ai_data.get("container_type") or container).upper()
                 cargo = str(ai_data.get("cargo_category") or cargo)
                 telemetry = CostTelemetry(
@@ -113,7 +131,7 @@ class NLPIntentExplainerAgent:
                 )
             except LLMUnavailableError:
                 origin = origin or "INNSA"
-                destination = destination or "DEHAM"
+                destination = destination or "AEJEA"
 
         rfq = RFQDispatchRequest(
             shipment_id=default_shipment_id,
