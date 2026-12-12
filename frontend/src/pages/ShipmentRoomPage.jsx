@@ -86,7 +86,7 @@ export function ShipmentRoomPage() {
         await Promise.all([loadRoom(), actions.refreshTelemetry()]);
     };
     const handleRunDocGuard = async () => {
-        if (!passport)
+        if (!passport || passport.pricing_redacted || passport.invoice_total === undefined)
             return;
         const res = await api.verifyDocument({
             shipment_id: shipmentId,
@@ -95,7 +95,7 @@ export function ShipmentRoomPage() {
             total_cartons: passport.total_cartons,
             net_weight_kg: passport.total_net_weight_kg,
             gross_weight_kg: passport.total_gross_weight_kg,
-            invoice_total: passport.invoice_total ?? 8500,
+            invoice_total: passport.invoice_total,
         });
         setDocGuardResult({
             verified: res.verified,
@@ -113,7 +113,7 @@ export function ShipmentRoomPage() {
                 target_status: target,
                 actor_role: "customs_broker",
                 source_channel: "xportpro",
-                document_refs: ["commercial_invoice", "packing_list", "shipping_bill"],
+                document_refs: ["commercial_invoice", "packing_list", "shipping_bill", "bill_of_lading"],
                 notes: `Triggered from Shipment Room (${lensRole} lens)`,
             });
             setFsmFeedback({

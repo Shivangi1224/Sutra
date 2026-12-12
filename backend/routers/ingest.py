@@ -14,7 +14,7 @@ from backend.core.validators import parse_channel_deterministically
 from backend.db.database import get_session
 from backend.db.models import ShipmentTable, WorkflowMappingTable
 from backend.schemas.agent_bus import ChannelIngestRequest
-from backend.schemas.common import ChannelType
+from backend.schemas.common import ChannelType, ExecutionMode
 from backend.schemas.sutra import PasteConfirmProposal
 
 router = APIRouter(tags=["Ingestion & Softlink Adapter"])
@@ -75,15 +75,28 @@ def ingest_channel_message(
     session: Session = Depends(get_session),
 ) -> Dict[str, Any]:
     mapping_row = session.get(WorkflowMappingTable, payload.company_id)
-    mapping_schema = mapping_row.to_schema() if mapping_row else None
+    result = default_orchestrator.ingestion.ingest(payload)
+    telemetry = result["telemetry"]
 
-    parsed, telemetry = parse_channel_deterministically(payload, mapping_schema)
+    parsed: Dict[str, Any] = dict(result.get("parsed") or {})
+    if not parsed and result.get("ticket") is not None:
+        ticket = result["ticket"]
+        parsed = {"escalated_ticket_id": ticket.ticket_id, "title": ticket.title}
 
-    if mapping_row is not None and telemetry.estimated_cost_usd == 0.0:
+    if (
+        mapping_row is not None
+        and telemetry.execution_mode == ExecutionMode.DETERMINISTIC
+        and telemetry.estimated_cost_usd == 0.0
+    ):
         mapping_row.hit_count += 1
         session.add(mapping_row)
 
-    shipment_id = parsed.get("shipment_id") or payload.shipment_id or "UNASSIGNED"
+    parsed_sid = str(parsed.get("shipment_id") or "")
+    if payload.shipment_id and (not parsed_sid or not parsed_sid.upper().startswith("SHP-")):
+        shipment_id = payload.shipment_id
+    else:
+        shipment_id = parsed_sid or payload.shipment_id or "UNASSIGNED"
+
     event = record_event(
         session,
         event_type="CHANNEL_INGESTED",
@@ -97,6 +110,7 @@ def ingest_channel_message(
 
     return {
         "status": "parsed",
+        "kind": result.get("kind", "parsed"),
         "event_id": event.event_id,
         "shipment_id": shipment_id,
         "parsed": parsed,

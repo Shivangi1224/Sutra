@@ -128,7 +128,7 @@ export function ConnectivityDrawer() {
                 shipment_id: "SHP-1001",
                 channel: "logisys_webhook",
                 raw_payload: {
-                    job_no: "LS-EXP-2026-8841",
+                    job_no: "SHP-1001",
                     milestone_code: "GATE_IN",
                     locode: "INNSA",
                     container_no: "MSCU4829104",
