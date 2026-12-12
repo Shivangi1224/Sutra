@@ -114,8 +114,59 @@ def verify_document_against_shipment(
     return len(discrepancies) == 0, discrepancies
 
 
+def check_lsp_capability(
+    lsp: LSPProfile,
+    *,
+    origin: Optional[str] = None,
+    destination: Optional[str] = None,
+    category: Optional[str] = None,
+    hs_prefix: Optional[str] = None,
+    required_cert: Optional[str] = None,
+    max_variance_pct: Optional[float] = None,
+) -> Tuple[bool, List[str]]:
+    """Deterministic Capability Graph check returning (eligible, disqualification_reasons)."""
+    disqualifications: List[str] = []
+
+    if category and lsp.service_category.value != category:
+        disqualifications.append(
+            f"Service category mismatch: provider is {lsp.service_category.value}, required {category}"
+        )
+
+    origin_norm = origin.strip().upper() if origin else None
+    dest_norm = destination.strip().upper() if destination else None
+    if origin_norm and dest_norm:
+        lane = f"{origin_norm}-{dest_norm}"
+        if lane not in lsp.trade_lanes and origin_norm not in lsp.supported_locodes:
+            disqualifications.append(f"Does not serve trade lane {lane} or origin {origin_norm}")
+    elif origin_norm and origin_norm not in lsp.supported_locodes:
+        disqualifications.append(f"Does not support origin UN/LOCODE {origin_norm}")
+    elif dest_norm and dest_norm not in lsp.supported_locodes:
+        disqualifications.append(f"Does not support destination UN/LOCODE {dest_norm}")
+
+    if hs_prefix:
+        prefix = hs_prefix.replace(".", "").strip()
+        has_hs = any(
+            k.startswith(prefix) or prefix.startswith(k)
+            for k in lsp.hs_track_records.keys()
+        )
+        if not has_hs:
+            disqualifications.append(f"No verified clearances recorded for HS prefix '{prefix}'")
+
+    if required_cert:
+        cert_norm = required_cert.strip().lower()
+        if not any(cert_norm in c.lower() for c in lsp.certifications):
+            disqualifications.append(f"Missing required certification '{required_cert}'")
+
+    if max_variance_pct is not None and lsp.quote_variance_pct > max_variance_pct:
+        disqualifications.append(
+            f"Avg quote-to-invoice variance {lsp.quote_variance_pct}% exceeds max {max_variance_pct}%"
+        )
+
+    return len(disqualifications) == 0, disqualifications
+
+
 def score_lsp_match(lsp: LSPProfile, req: RFQDispatchRequest) -> PartnerMatchResult:
-    """Deterministically score an LSP against an RFQ's lane, cargo, SLA, and certifications."""
+    """Deterministically score an LSP against an RFQ's lane, cargo, SLA, variance, and certifications."""
     score = 0.0
     reasons: List[str] = []
 
@@ -128,14 +179,14 @@ def score_lsp_match(lsp: LSPProfile, req: RFQDispatchRequest) -> PartnerMatchRes
         reasons.append(f"Exact service category match ({lsp.service_category.value})")
 
     if lane in lsp.trade_lanes:
-        score += 35.0
+        score += 30.0
         reasons.append(f"Active trade lane {lane}")
     else:
         if origin in lsp.supported_locodes:
-            score += 18.0
+            score += 15.0
             reasons.append(f"Covers origin {origin}")
         if destination in lsp.supported_locodes:
-            score += 12.0
+            score += 10.0
             reasons.append(f"Covers destination {destination}")
 
     cargo_norm = req.cargo_category.strip().lower()
@@ -143,9 +194,23 @@ def score_lsp_match(lsp: LSPProfile, req: RFQDispatchRequest) -> PartnerMatchRes
         score += 15.0
         reasons.append(f"Cargo specialty match ({req.cargo_category})")
 
-    sla_pts = round((lsp.avg_sla_score / 100.0) * 15.0 + lsp.on_time_rate * 10.0, 2)
+    sla_pts = round((lsp.avg_sla_score / 100.0) * 12.0 + lsp.on_time_rate * 8.0, 2)
     score += sla_pts
     reasons.append(f"SLA {lsp.avg_sla_score}/100 & {int(lsp.on_time_rate * 100)}% on-time")
+
+    # Quote-to-invoice variance hygiene bonus/penalty
+    if lsp.quote_variance_pct <= 2.0:
+        score += 7.0
+        reasons.append(f"Low quote variance (+{lsp.quote_variance_pct}%)")
+    elif lsp.quote_variance_pct <= 3.5:
+        score += 3.5
+        reasons.append(f"Moderate quote variance (+{lsp.quote_variance_pct}%)")
+    else:
+        reasons.append(f"Higher quote variance (+{lsp.quote_variance_pct}%)")
+
+    if lsp.surcharges_itemized:
+        score += 3.0
+        reasons.append(f"Itemized surcharges, {lsp.free_detention_days} free detention days")
 
     if lsp.certifications:
         cert_pts = min(5.0, float(len(lsp.certifications)) * 1.5)
@@ -154,7 +219,7 @@ def score_lsp_match(lsp: LSPProfile, req: RFQDispatchRequest) -> PartnerMatchRes
 
     final_score = round(min(100.0, score), 2)
     tradeoff = (
-        f"Prefers {lsp.preferred_channel.value}; "
+        f"Prefers {lsp.preferred_channel.value}; avg variance +{lsp.quote_variance_pct}%; "
         f"{'direct lane specialist' if lane in lsp.trade_lanes else 'multi-port coverage'} "
         f"with {int(lsp.on_time_rate * 100)}% on-time reliability."
     )

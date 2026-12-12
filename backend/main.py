@@ -5,7 +5,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.db.database import create_db_and_tables, seed_database
-from backend.routers import documents, ingest, lsps, reference, shipments, telemetry
+from backend.routers import (
+    documents,
+    guest,
+    ingest,
+    lsps,
+    reference,
+    rfqs,
+    settings,
+    shipments,
+    sutra,
+    telemetry,
+)
 
 
 @asynccontextmanager
@@ -41,7 +52,11 @@ def health_check() -> dict[str, str]:
 
 app.include_router(shipments.router)
 app.include_router(lsps.router)
+app.include_router(rfqs.router)
 app.include_router(ingest.router)
 app.include_router(documents.router)
+app.include_router(sutra.router)
+app.include_router(guest.router)
+app.include_router(settings.router)
 app.include_router(telemetry.router)
 app.include_router(reference.router)
