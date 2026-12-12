@@ -5,6 +5,15 @@ Contracts imported directly from `../docs/frontend_types.ts`.
 
 ## Local Development (Linked with FastAPI Backend)
 
+Run database initialization/seeding, FastAPI backend (`:8000`), and Vite frontend (`:3000`) together with a single command:
+
+```powershell
+cd frontend
+npm run all
+```
+
+Or start them separately:
+
 1. Start the FastAPI backend from the repo root (port `8000`):
    ```powershell
    .\.venv\Scripts\uvicorn.exe backend.main:app --host 127.0.0.1 --port 8000
