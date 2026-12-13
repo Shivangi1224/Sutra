@@ -51,9 +51,18 @@ def get_session() -> Generator[Session, None, None]:
 def seed_database() -> None:
     """Idempotently populate SQLite with real trade LSPs, SHP-1001, quotes, conflicts, docs, events, and tickets."""
     with Session(engine) as session:
-        if session.exec(select(LSPTable)).first() is None:
-            for lsp in SEED_LSPS:
+        existing_lsp_ids = {row.lsp_id for row in session.exec(select(LSPTable)).all()}
+        for lsp in SEED_LSPS:
+            if lsp.lsp_id not in existing_lsp_ids:
                 session.add(LSPTable.from_schema(lsp))
+            elif lsp.lsp_id == "LSP-CHA-001":
+                existing = session.get(LSPTable, "LSP-CHA-001")
+                if existing is not None and "0804" not in existing.hs_track_records_json:
+                    existing.supported_locodes_json = list(lsp.supported_locodes)
+                    existing.cargo_specialties_json = list(lsp.cargo_specialties)
+                    existing.certifications_json = list(lsp.certifications)
+                    existing.hs_track_records_json = dict(lsp.hs_track_records)
+                    session.add(existing)
 
         if session.exec(select(ShipmentTable)).first() is None:
             for shipment in SEED_SHIPMENTS:

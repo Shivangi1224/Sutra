@@ -9,6 +9,7 @@ from backend.agents.nlp_agent import extract_hs_prefix
 from backend.agents.orchestrator import default_orchestrator
 from backend.core.events import record_event
 from backend.core.validators import check_lsp_capability, score_lsp_match
+from backend.data.trade_reference import UN_LOCODES
 from backend.db.database import get_session
 from backend.db.models import LSPTable, QuoteTable, ShipmentTable
 from backend.schemas.common import ServiceCategory
@@ -22,6 +23,27 @@ from backend.schemas.lsp import (
 router = APIRouter(tags=["LSPs & Quotes"])
 
 
+def _lsp_matches_text(profile: LSPProfile, query_lower: str) -> bool:
+    port_names = " ".join(UN_LOCODES.get(c, {}).get("name", "") for c in profile.supported_locodes)
+    haystack = " ".join(
+        [
+            profile.lsp_id,
+            profile.company_name,
+            profile.service_category.value.replace("_", " "),
+            " ".join(profile.supported_locodes),
+            port_names,
+            " ".join(profile.trade_lanes),
+            " ".join(profile.cargo_specialties),
+            " ".join(profile.certifications),
+            " ".join(profile.hs_track_records.keys()),
+        ]
+    ).lower()
+    tokens = [t for t in query_lower.replace(",", " ").split() if len(t) >= 2]
+    if not tokens:
+        return True
+    return all(tok in haystack for tok in tokens)
+
+
 @router.get("/api/lsps", response_model=List[LSPProfile])
 def list_lsps(
     origin: Optional[str] = Query(default=None, description="Origin UN/LOCODE filter"),
@@ -31,14 +53,18 @@ def list_lsps(
     cert: Optional[str] = Query(default=None, description="Required certification e.g. AEO, APEDA, GDP, IMDG"),
     max_variance_pct: Optional[float] = Query(default=None, ge=0.0, description="Max quote-to-invoice variance %"),
     surcharges_itemized: Optional[bool] = Query(default=None, description="Require upfront itemized surcharges"),
+    q: Optional[str] = Query(default=None, description="Free-text search across name, port, HS, cert, cargo"),
     session: Session = Depends(get_session),
 ) -> List[LSPProfile]:
     rows = session.exec(select(LSPTable)).all()
     profiles = [row.to_schema() for row in rows]
+    q_lower = q.strip().lower() if q else None
 
     filtered: List[LSPProfile] = []
     for profile in profiles:
         if surcharges_itemized is not None and profile.surcharges_itemized != surcharges_itemized:
+            continue
+        if q_lower and not _lsp_matches_text(profile, q_lower):
             continue
         eligible, _reasons = check_lsp_capability(
             profile,
@@ -145,39 +171,109 @@ def match_partners_nlp(
     payload: NLPMatchRequest,
     session: Session = Depends(get_session),
 ) -> Dict[str, Any]:
-    """Convert natural-language request via NLPIntentExplainerAgent (Ollama fallback) and rank LSPs."""
-    rfq, telemetry = default_orchestrator.nlp.parse_intent_to_rfq(
+    """Convert natural-language request via NLPIntentExplainerAgent and rank all matching LSPs."""
+    filters, rfq, telemetry = default_orchestrator.nlp.parse_directory_query(
         payload.query,
         default_shipment_id=payload.shipment_id,
+        hs_chapter=payload.hs_chapter,
     )
-    effective_hs = extract_hs_prefix(payload.query) or payload.hs_chapter
-    rows = session.exec(
-        select(LSPTable).where(LSPTable.service_category == rfq.service_category.value)
-    ).all()
-    all_profiles = [row.to_schema() for row in rows]
+    profiles = [row.to_schema() for row in session.exec(select(LSPTable)).all()]
 
-    eligible_profiles: List[LSPProfile] = []
+    has_structured_filter = any(
+        filters.get(k) is not None
+        for k in ("origin", "destination", "service_category", "hs_prefix", "cert", "max_variance_pct")
+    )
+
+    matched_profiles: List[LSPProfile] = []
+    for profile in profiles:
+        if filters.get("surcharges_itemized") is True and not profile.surcharges_itemized:
+            continue
+        eligible, _reasons = check_lsp_capability(
+            profile,
+            origin=filters.get("origin"),
+            destination=filters.get("destination"),
+            category=filters.get("service_category"),
+            hs_prefix=filters.get("hs_prefix"),
+            required_cert=filters.get("cert"),
+            max_variance_pct=filters.get("max_variance_pct"),
+        )
+        if eligible:
+            matched_profiles.append(profile)
+
+    # Support company name / keyword search and gracefully relax strict lane+variance filters if zero rows
+    query_lower = payload.query.strip().lower()
+    text_matches = [p for p in profiles if _lsp_matches_text(p, query_lower)]
+    if text_matches and (not matched_profiles or not has_structured_filter):
+        matched_profiles = text_matches
+    elif not matched_profiles and (filters.get("origin") or filters.get("destination") or filters.get("max_variance_pct") is not None):
+        relaxed: List[LSPProfile] = []
+        for profile in profiles:
+            eligible, _ = check_lsp_capability(
+                profile,
+                category=filters.get("service_category"),
+                hs_prefix=filters.get("hs_prefix"),
+                required_cert=filters.get("cert"),
+            )
+            if eligible:
+                relaxed.append(profile)
+        matched_profiles = relaxed or profiles
+    elif not matched_profiles:
+        matched_profiles = profiles
+
+    scored: List[PartnerMatchResult] = []
+    for profile in matched_profiles:
+        score_req = rfq.model_copy(
+            update={
+                "service_category": (
+                    rfq.service_category
+                    if filters.get("service_category")
+                    else profile.service_category
+                )
+            }
+        )
+        res = score_lsp_match(profile, score_req)
+        if filters.get("hs_prefix"):
+            prefix = str(filters["hs_prefix"])
+            hs_hits = sum(cnt for k, cnt in profile.hs_track_records.items() if k.startswith(prefix))
+            if hs_hits > 0:
+                res.deterministic_reasons.insert(0, f"{hs_hits} verified clearances under HS {prefix}")
+                res.match_score = round(min(100.0, res.match_score + min(8.0, hs_hits / 15.0)), 2)
+        if filters.get("cert") and any(
+            str(filters["cert"]).lower() in c.lower() for c in profile.certifications
+        ):
+            res.deterministic_reasons.insert(0, f"{filters['cert']} certified")
+        if profile.company_name.lower() in query_lower or any(
+            tok in profile.company_name.lower() for tok in filters.get("text_terms", [])
+        ):
+            res.match_score = round(min(100.0, res.match_score + 10.0), 2)
+        scored.append(res)
+
+    scored.sort(key=lambda r: r.match_score, reverse=True)
+    effective_hs = filters.get("hs_prefix") or extract_hs_prefix(payload.query) or payload.hs_chapter
+    results = default_orchestrator.nlp.explain_matches(
+        rfq,
+        scored[:20],
+        hs_chapter=effective_hs,
+    )
+    matched_ids = {m.lsp.lsp_id for m in results}
     disqualified: List[Dict[str, Any]] = []
-    for p in all_profiles:
-        if effective_hs:
+    if has_structured_filter or effective_hs:
+        for p in profiles:
+            if p.lsp_id in matched_ids:
+                continue
             ok, reasons = check_lsp_capability(
                 p,
-                origin=rfq.origin_locode,
-                destination=rfq.destination_locode,
-                category=rfq.service_category.value,
+                origin=filters.get("origin"),
+                destination=filters.get("destination"),
+                category=filters.get("service_category"),
                 hs_prefix=effective_hs,
+                required_cert=filters.get("cert"),
+                max_variance_pct=filters.get("max_variance_pct"),
             )
-            if ok:
-                eligible_profiles.append(p)
-            else:
+            if not ok:
                 disqualified.append(
                     {"lsp_id": p.lsp_id, "company_name": p.company_name, "reasons": reasons}
                 )
-        else:
-            eligible_profiles.append(p)
-
-    results = default_orchestrator.matching.match_partners(rfq, eligible_profiles, top_k=10)
-    results = default_orchestrator.nlp.explain_matches(rfq, results, hs_chapter=effective_hs)
 
     record_event(
         session,
@@ -189,6 +285,7 @@ def match_partners_nlp(
             "query": payload.query,
             "effective_hs": effective_hs,
             "parsed_rfq": rfq.model_dump(mode="json"),
+            "understood_filters": filters,
             "matched_count": len(results),
             "disqualified_count": len(disqualified),
         },
@@ -198,6 +295,8 @@ def match_partners_nlp(
     return {
         "parsed_rfq": rfq.model_dump(mode="json"),
         "effective_hs": effective_hs,
+        "understood_filters": filters,
+        "understood_chips": filters.get("understood_chips", []),
         "telemetry": telemetry.model_dump(mode="json"),
         "matches": [m.model_dump(mode="json") for m in results],
         "disqualified": disqualified,

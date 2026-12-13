@@ -40,6 +40,8 @@ UN_LOCODES: Dict[str, PortInfo] = {
     "BEANR": {"locode": "BEANR", "name": "Antwerp-Bruges Port", "country": "BE", "port_type": "seaport", "region": "Europe"},
     "GBFXT": {"locode": "GBFXT", "name": "Felixstowe Port", "country": "GB", "port_type": "seaport", "region": "Europe"},
     "AEJEA": {"locode": "AEJEA", "name": "Jebel Ali Port (Dubai)", "country": "AE", "port_type": "seaport", "region": "Middle East"},
+    "SAJED": {"locode": "SAJED", "name": "Jeddah Islamic Port", "country": "SA", "port_type": "seaport", "region": "Middle East"},
+    "OMSLL": {"locode": "OMSLL", "name": "Port of Salalah", "country": "OM", "port_type": "seaport", "region": "Middle East"},
     "USNYC": {"locode": "USNYC", "name": "Port of New York & New Jersey", "country": "US", "port_type": "seaport", "region": "North America"},
     "USLAX": {"locode": "USLAX", "name": "Port of Los Angeles", "country": "US", "port_type": "seaport", "region": "North America"},
     "SGSIN": {"locode": "SGSIN", "name": "Port of Singapore", "country": "SG", "port_type": "seaport", "region": "Southeast Asia"},
@@ -51,6 +53,7 @@ UN_LOCODES: Dict[str, PortInfo] = {
 HS_CODES: Dict[str, HSCodeInfo] = {
     # Textiles & Apparel
     "61091000": {"hs_code": "61091000", "description": "T-shirts, singlets and other vests of cotton, knitted or crocheted", "sector": "textiles", "chapter": "61"},
+    "61051000": {"hs_code": "61051000", "description": "Men's or boys' shirts of cotton, knitted or crocheted", "sector": "textiles", "chapter": "61"},
     "62034200": {"hs_code": "62034200", "description": "Men's or boys' trousers, bib and brace overalls, breeches and shorts of cotton", "sector": "textiles", "chapter": "62"},
     "63026090": {"hs_code": "63026090", "description": "Toilet linen and kitchen linen, of terry towelling or similar terry fabrics of cotton", "sector": "textiles", "chapter": "63"},
     "520812": {"hs_code": "520812", "description": "Unbleached plain weave cotton fabrics, weighing >100 g/m2", "sector": "textiles", "chapter": "52"},
@@ -59,7 +62,8 @@ HS_CODES: Dict[str, HSCodeInfo] = {
     "84834000": {"hs_code": "84834000", "description": "Gears and gearing; ball or roller screws; gear boxes and speed changers", "sector": "engineering_goods", "chapter": "84"},
     "73181500": {"hs_code": "73181500", "description": "Threaded screws and bolts of iron or steel", "sector": "engineering_goods", "chapter": "73"},
     "85044090": {"hs_code": "85044090", "description": "Static converters and industrial power inverters", "sector": "engineering_goods", "chapter": "85"},
-    # Spices & Agro
+    # Spices, Fruit & Agro
+    "08045020": {"hs_code": "08045020", "description": "Fresh or dried guavas, mangoes and mangosteens (Alphonso mangoes)", "sector": "perishables", "chapter": "08"},
     "09042110": {"hs_code": "09042110", "description": "Dried chillies of genus Capsicum, neither crushed nor ground", "sector": "spices", "chapter": "09"},
     "09103020": {"hs_code": "09103020", "description": "Turmeric (Curcuma), dried", "sector": "spices", "chapter": "09"},
     "09093129": {"hs_code": "09093129", "description": "Cumin seeds, neither crushed nor ground", "sector": "spices", "chapter": "09"},

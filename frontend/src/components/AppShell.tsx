@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Tooltip from "@radix-ui/react-tooltip";
@@ -20,16 +20,8 @@ import { NewShipmentDialog } from "./NewShipmentDialog";
 import { RequestQuotesDialog } from "./RequestQuotesDialog";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { CURRENCY_META } from "../data/seed";
-import type { Currency } from "../types/sutra";
-
-const NAV_ITEMS = [
-  { to: "/app", label: "Home", icon: Home, end: true },
-  { to: "/app/shipments/SHP-1001", label: "Shipments", icon: Package, badge: 1 },
-  { to: "/app/directory", label: "Partner directory", icon: Users },
-  { to: "/app/quotes", label: "Quotes", icon: Scale, badge: 2 },
-  { to: "/app/documents", label: "Documents", icon: FileText },
-  { to: "/app/connections", label: "Connections", icon: Plug },
-];
+import { sutraApi } from "../lib/api";
+import type { Currency, LSPProfile, ShipmentRecord } from "../types/sutra";
 
 export function AppShell() {
   const navigate = useNavigate();
@@ -37,28 +29,90 @@ export function AppShell() {
   const {
     currency,
     setCurrency,
+    shipments,
     tickets,
     toast,
     clearToast,
     backendLive,
   } = useWorkspace();
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<{
+    shipments: ShipmentRecord[];
+    lsps: LSPProfile[];
+    quotes: Array<{ quote_id: string; shipment_id: string; lsp_name: string; total_inr: number }>;
+    documents: Array<{ doc_id: string; shipment_id: string; doc_type: string; sight_status: string }>;
+  } | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
 
   const openTickets = tickets.filter((t) => t.status === "open");
+  const activeShipmentsCount = shipments.filter((s) => s.status !== "DELIVERED").length;
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return;
-    if (q.includes("shp") || q.includes("1001") || q.includes("6109")) {
-      navigate("/app/shipments/SHP-1001");
-    } else if (q.includes("doc") || q.includes("invoice") || q.includes("4850")) {
-      navigate("/app/documents");
-    } else if (q.includes("quote") || q.includes("freight") || q.includes("mumbai")) {
-      navigate("/app/quotes");
-    } else {
-      navigate("/app/directory");
+  const navItems = [
+    { to: "/app", label: "Home", icon: Home, end: true },
+    { to: "/app/shipments", label: "Shipments", icon: Package, badge: activeShipmentsCount },
+    { to: "/app/directory", label: "Partner directory", icon: Users },
+    { to: "/app/quotes", label: "Quotes", icon: Scale, badge: 2 },
+    { to: "/app/documents", label: "Documents", icon: FileText },
+    { to: "/app/connections", label: "Connections", icon: Plug },
+  ];
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
     }
+    let active = true;
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await sutraApi.searchAll(q);
+        if (!active) return;
+        setSearchResults({
+          shipments: res.data.shipments,
+          lsps: res.data.lsps,
+          quotes: res.data.quotes,
+          documents: res.data.documents,
+        });
+      } finally {
+        if (active) setSearching(false);
+      }
+    }, 160);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, []);
+
+  const handleSearchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) return;
+    setSearchOpen(false);
+
+    const res = searchResults ?? (await sutraApi.searchAll(q)).data;
+    if (res.shipments.length === 1 && res.lsps.length === 0) {
+      navigate(`/app/shipments/${res.shipments[0].shipment_id}`);
+      return;
+    }
+    if (res.shipments.length > 0 && res.lsps.length === 0) {
+      navigate(`/app/shipments?q=${encodeURIComponent(q)}`);
+      return;
+    }
+    navigate(`/app/directory?q=${encodeURIComponent(q)}`);
   };
 
   return (
@@ -74,7 +128,7 @@ export function AppShell() {
             </div>
 
             <nav className="px-3 py-4 space-y-1">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink
@@ -141,15 +195,191 @@ export function AppShell() {
               <Link to="/" className="md:hidden shrink-0">
                 <BrandLogo variant="mark" height={24} />
               </Link>
-              <form onSubmit={handleSearchSubmit} className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-light" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search shipments, partners, HS codes"
-                  className="sutra-focus w-full rounded-xl border border-border-light bg-white pl-9 pr-3 py-2 text-xs text-ink placeholder:text-muted-light"
-                />
+              <form
+                onSubmit={(e) => void handleSearchSubmit(e)}
+                className="relative flex-1"
+              >
+                <div ref={searchBoxRef} className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-light" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onFocus={() => setSearchOpen(true)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setSearchOpen(true);
+                    }}
+                    placeholder="Search shipments, partners, HS codes"
+                    className="sutra-focus w-full rounded-xl border border-border-light bg-white pl-9 pr-3 py-2 text-xs text-ink placeholder:text-muted-light"
+                  />
+
+                  {searchOpen && searchQuery.trim().length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 z-50 max-h-[420px] overflow-y-auto rounded-2xl border border-border-light bg-white p-3 shadow-2xl space-y-3 text-xs">
+                      {searching && !searchResults ? (
+                        <p className="py-2 text-center text-muted-light">
+                          Searching database…
+                        </p>
+                      ) : !searchResults ||
+                        (searchResults.shipments.length === 0 &&
+                          searchResults.lsps.length === 0 &&
+                          searchResults.quotes.length === 0 &&
+                          searchResults.documents.length === 0) ? (
+                        <div className="py-2 text-center space-y-1">
+                          <p className="font-semibold text-ink">
+                            No direct matches for "{searchQuery.trim()}"
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchOpen(false);
+                              navigate(`/app/directory?q=${encodeURIComponent(searchQuery.trim())}`);
+                            }}
+                            className="font-semibold text-zari hover:underline"
+                          >
+                            Run NLP partner match instead →
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          {searchResults.shipments.length > 0 && (
+                            <div>
+                              <p className="px-2 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-muted-light">
+                                Shipments ({searchResults.shipments.length})
+                              </p>
+                              <div className="space-y-1">
+                                {searchResults.shipments.map((s) => (
+                                  <button
+                                    key={s.shipment_id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSearchOpen(false);
+                                      navigate(`/app/shipments/${s.shipment_id}`);
+                                    }}
+                                    className="w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-ivory-surface"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="font-mono font-bold text-ink">
+                                        {s.shipment_id} · {s.origin_locode} → {s.destination_locode}
+                                      </p>
+                                      <p className="truncate text-[11px] text-muted-light">
+                                        {s.exporter_name} · {s.items[0]?.description}
+                                      </p>
+                                    </div>
+                                    <span className="shrink-0 rounded-full bg-zari/20 px-2 py-0.5 text-[10px] font-semibold text-[#9B6B08]">
+                                      {s.status}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {searchResults.lsps.length > 0 && (
+                            <div>
+                              <div className="flex items-center justify-between px-2 pb-1">
+                                <p className="text-[10.5px] font-bold uppercase tracking-wider text-muted-light">
+                                  Partners ({searchResults.lsps.length})
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSearchOpen(false);
+                                    navigate(`/app/directory?q=${encodeURIComponent(searchQuery.trim())}`);
+                                  }}
+                                  className="text-[11px] font-semibold text-lens hover:underline"
+                                >
+                                  View all in directory →
+                                </button>
+                              </div>
+                              <div className="space-y-1">
+                                {searchResults.lsps.slice(0, 6).map((l) => (
+                                  <button
+                                    key={l.lsp_id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSearchOpen(false);
+                                      navigate(`/app/directory?q=${encodeURIComponent(l.company_name)}`);
+                                    }}
+                                    className="w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-ivory-surface"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="font-semibold text-ink truncate">
+                                        {l.company_name}
+                                      </p>
+                                      <p className="truncate text-[11px] text-muted-light">
+                                        {l.service_category.replaceAll("_", " ")} ·{" "}
+                                        {l.supported_locodes.slice(0, 4).join(", ")}
+                                      </p>
+                                    </div>
+                                    <span className="shrink-0 font-mono text-[10.5px] text-[#0B8A75]">
+                                      +{l.quote_variance_pct}%
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {searchResults.quotes.length > 0 && (
+                            <div>
+                              <p className="px-2 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-muted-light">
+                                Quotes ({searchResults.quotes.length})
+                              </p>
+                              <div className="space-y-1">
+                                {searchResults.quotes.slice(0, 4).map((qt) => (
+                                  <button
+                                    key={qt.quote_id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSearchOpen(false);
+                                      navigate("/app/quotes");
+                                    }}
+                                    className="w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-ivory-surface"
+                                  >
+                                    <span className="font-medium text-ink truncate">
+                                      {qt.quote_id} · {qt.lsp_name}
+                                    </span>
+                                    <span className="font-mono text-[11px] text-muted-light">
+                                      {qt.shipment_id}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {searchResults.documents.length > 0 && (
+                            <div>
+                              <p className="px-2 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-muted-light">
+                                Documents ({searchResults.documents.length})
+                              </p>
+                              <div className="space-y-1">
+                                {searchResults.documents.slice(0, 4).map((d) => (
+                                  <button
+                                    key={d.doc_id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSearchOpen(false);
+                                      navigate("/app/documents");
+                                    }}
+                                    className="w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-ivory-surface"
+                                  >
+                                    <span className="font-medium text-ink truncate">
+                                      {d.doc_id} · {d.doc_type.replaceAll("_", " ")}
+                                    </span>
+                                    <span className="font-mono text-[11px] text-muted-light">
+                                      {d.sight_status}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               </form>
             </div>
 
@@ -257,7 +487,7 @@ export function AppShell() {
 
           {/* Mobile quick nav */}
           <nav className="md:hidden flex items-center gap-1.5 overflow-x-auto border-b border-border-light bg-white px-4 py-2">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}

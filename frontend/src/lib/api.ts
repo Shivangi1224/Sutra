@@ -7,6 +7,7 @@ import type {
   GuestTallyUpdate,
   GuestTokenInfo,
   LensRole,
+  LSPProfile,
   OutboundDispatchReceipt,
   PasteConfirmProposal,
   QuantityConflict,
@@ -64,7 +65,11 @@ async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
         if (payload && typeof payload === "object" && "detail" in payload) {
           const d = (payload as { detail: unknown }).detail;
           if (typeof d === "string") message = d;
-          else if (d && typeof d === "object" && "message" in d) {
+          else if (Array.isArray(d) && d.length > 0 && typeof d[0] === "object" && d[0] && "msg" in d[0]) {
+            message = String((d[0] as { msg: unknown }).msg);
+          } else if (d && typeof d === "object" && "errors" in d && Array.isArray((d as { errors: unknown }).errors)) {
+            message = (d as { errors: unknown[] }).errors.map(String).join("; ");
+          } else if (d && typeof d === "object" && "message" in d) {
             message = String((d as { message: unknown }).message);
           }
         }
@@ -251,7 +256,80 @@ export const sutraApi = {
     );
   },
 
-  async matchPartnersNlp(query: string, shipmentId = "SHP-1001") {
+  async listLsps(params?: {
+    origin?: string;
+    destination?: string;
+    category?: string;
+    hs_prefix?: string;
+    cert?: string;
+    max_variance_pct?: number;
+    q?: string;
+  }): Promise<{ data: LSPProfile[]; live: boolean }> {
+    const sp = new URLSearchParams();
+    if (params?.origin) sp.set("origin", params.origin);
+    if (params?.destination) sp.set("destination", params.destination);
+    if (params?.category) sp.set("category", params.category);
+    if (params?.hs_prefix) sp.set("hs_prefix", params.hs_prefix);
+    if (params?.cert) sp.set("cert", params.cert);
+    if (params?.max_variance_pct !== undefined) sp.set("max_variance_pct", String(params.max_variance_pct));
+    if (params?.q) sp.set("q", params.q);
+    const qs = sp.toString();
+    return withFallback(
+      () => rawRequest<LSPProfile[]>(`/api/lsps${qs ? `?${qs}` : ""}`),
+      () => SEED_LSPS
+    );
+  },
+
+  async searchAll(q: string): Promise<{
+    data: {
+      query: string;
+      total: number;
+      shipments: ShipmentRecord[];
+      lsps: LSPProfile[];
+      quotes: typeof SEED_QUOTES;
+      documents: Array<{ doc_id: string; shipment_id: string; doc_type: string; sight_status: string }>;
+      hs_codes: Array<{ hs_code: string; description: string; sector: string; chapter: string }>;
+      ports: Array<{ locode: string; name: string; country: string; port_type: string; region: string }>;
+    };
+    live: boolean;
+  }> {
+    return withFallback(
+      () => rawRequest(`/api/search?q=${encodeURIComponent(q)}`),
+      () => {
+        const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const matches = (text: string) =>
+          tokens.length === 0 || tokens.every((t) => text.toLowerCase().includes(t));
+        const shipments = SEED_SHIPMENTS.filter((s) =>
+          matches(
+            `${s.shipment_id} ${s.exporter_name} ${s.origin_locode} ${s.origin_name ?? ""} ${s.destination_locode} ${s.destination_name ?? ""} ${s.items.map((i) => `${i.description} ${i.hs_code}`).join(" ")}`
+          )
+        );
+        const lsps = SEED_LSPS.filter((l) =>
+          matches(
+            `${l.lsp_id} ${l.company_name} ${l.service_category} ${l.supported_locodes.join(" ")} ${l.certifications.join(" ")} ${Object.keys(l.hs_track_records).join(" ")}`
+          )
+        );
+        const quotes = SEED_QUOTES.filter((qt) =>
+          matches(`${qt.quote_id} ${qt.shipment_id} ${qt.lsp_name} ${qt.notes ?? ""}`)
+        );
+        const documents = SEED_DOCUMENTS.filter((d) =>
+          matches(`${d.doc_id} ${d.shipment_id} ${d.doc_type} ${d.title}`)
+        );
+        return {
+          query: q,
+          total: shipments.length + lsps.length + quotes.length + documents.length,
+          shipments,
+          lsps,
+          quotes,
+          documents,
+          hs_codes: [],
+          ports: [],
+        };
+      }
+    );
+  },
+
+  async matchPartnersNlp(query: string, shipmentId = "SHP-1001", hsChapter?: string) {
     return withFallback(
       () =>
         rawRequest<{
@@ -262,8 +340,10 @@ export const sutraApi = {
             model_name: string;
             estimated_cost_usd: number;
           };
+          understood_filters?: Record<string, unknown>;
+          understood_chips?: string[];
           matches: Array<{
-            lsp: (typeof SEED_LSPS)[0];
+            lsp: LSPProfile;
             match_score: number;
             deterministic_reasons?: string[];
             ai_tradeoff_summary?: string | null;
@@ -275,30 +355,32 @@ export const sutraApi = {
           }>;
         }>("/api/match/nlp", {
           method: "POST",
-          body: JSON.stringify({ query, shipment_id: shipmentId }),
+          body: JSON.stringify({ query, shipment_id: shipmentId, hs_chapter: hsChapter }),
         }),
-      () => ({
-        parsed_rfq: {
-          service_category: "customs_broker",
-          hs_chapter: "08",
-          origin_locode: "INNSA",
-          destination_locode: "AEJEA",
-          max_variance_pct: 2,
-        },
-        effective_hs: null as string | null,
-        telemetry: {
-          execution_mode: "deterministic",
-          model_name: "none",
-          estimated_cost_usd: 0,
-        },
-        matches: SEED_LSPS.slice(0, 4).map((lsp, idx) => ({
-          lsp,
-          match_score: 96 - idx * 2,
-          deterministic_reasons: ["Verified specialist on lane"],
-          ai_tradeoff_summary: `SLA ${lsp.avg_sla_score}/100 · Variance ${lsp.quote_variance_pct}%`,
-        })),
-        disqualified: [] as Array<{ lsp_id: string; company_name: string; reasons: string[] }>,
-      })
+      () => {
+        const tokens = query.trim().toLowerCase().split(/\s+/).filter((t) => t.length >= 2);
+        const matched = SEED_LSPS.filter((l) => {
+          const hay = `${l.lsp_id} ${l.company_name} ${l.service_category} ${l.supported_locodes.join(" ")} ${l.cargo_specialties.join(" ")} ${l.certifications.join(" ")} ${Object.keys(l.hs_track_records).join(" ")}`.toLowerCase();
+          return tokens.length === 0 || tokens.some((t) => hay.includes(t));
+        });
+        const list = matched.length > 0 ? matched : SEED_LSPS;
+        return {
+          parsed_rfq: {},
+          effective_hs: null as string | null,
+          telemetry: {
+            execution_mode: "deterministic",
+            model_name: "none",
+            estimated_cost_usd: 0,
+          },
+          understood_filters: {},
+          understood_chips: query.trim() ? [`Keyword: ${query.trim()}`] : [],
+          matches: list.map((lsp, idx) => ({
+            lsp,
+            match_score: Math.max(70, 96 - idx * 2),
+          })),
+          disqualified: [] as Array<{ lsp_id: string; company_name: string; reasons: string[] }>,
+        };
+      }
     );
   },
 
