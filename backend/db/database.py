@@ -27,7 +27,7 @@ from backend.db.models import (
     WorkflowMappingTable,
 )
 
-DEFAULT_DB_PATH = os.getenv("LOGITHON_DB_PATH", "logithon.db")
+DEFAULT_DB_PATH = os.getenv("LOGITHON_DB_PATH", "/tmp/logithon.db" if os.getenv("VERCEL") else "logithon.db")
 DATABASE_URL = f"sqlite:///{DEFAULT_DB_PATH}"
 
 engine = create_engine(
