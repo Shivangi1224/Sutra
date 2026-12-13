@@ -380,7 +380,7 @@ export function DirectoryPage() {
             />
             <div className="flex justify-between font-mono text-[10px] text-muted-light">
               <span>0%</span>
-              <span>2%</span>
+              <span>5%</span>
               <span>10%</span>
             </div>
           </div>
