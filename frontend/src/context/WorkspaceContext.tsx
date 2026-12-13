@@ -76,9 +76,12 @@ interface WorkspaceContextValue {
   lockedQuote: QuoteLockRecord | null;
   rateDriftAlert: QuoteDriftAlert | null;
   driftDismissed: boolean;
+  driftResolution: string | null;
   awardAndLockQuote: (quote: NormalizedQuote) => Promise<void>;
   simulateRateDrift: () => Promise<void>;
   keepLockedPrice: () => void;
+  routeDriftToBuyer: () => void;
+  approveDriftAddendum: () => void;
 
   batonChairs: BatonChair[];
   acceptBaton: (role: LensRole) => void;
@@ -153,6 +156,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     SEED_RATE_DRIFT_ALERT
   );
   const [driftDismissed, setDriftDismissed] = useState(false);
+  const [driftResolution, setDriftResolution] = useState<string | null>(null);
 
   const [batonChairs, setBatonChairs] = useState<BatonChair[]>(SEED_BATON_CHAIRS);
   const [milestones, setMilestones] = useState<MilestoneEntry[]>(SEED_MILESTONES);
@@ -354,11 +358,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const simulateRateDrift = useCallback(async () => {
     const qId = lockedQuote?.quote_id ?? "QT-1001-A";
     const base = lockedQuote?.locked_total_inr ?? 38250;
-    const res = await sutraApi.lockQuote(qId, base + 2400);
+    let res = await sutraApi.lockQuote(qId, base + 2400);
+    // If the quote was only seeded in UI state and not yet locked in SQLite,
+    // the first POST creates the lock (200); the immediate second POST triggers 409 drift.
+    if (!res.driftAlert) {
+      res = await sutraApi.lockQuote(qId, base + 2400);
+    }
     if (res.driftAlert) {
       setRateDriftAlert(res.driftAlert);
-      setDriftDismissed(false);
     }
+    setDriftResolution(null);
+    setDriftDismissed(false);
     pushToast({
       tone: "conflict",
       title: "Rate-drift blocked (409)",
@@ -368,12 +378,49 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const keepLockedPrice = useCallback(() => {
     setDriftDismissed(true);
+    setDriftResolution(
+      `Locked quote of ₹${(lockedQuote?.locked_total_inr ?? 38250).toLocaleString("en-IN")} enforced; +₹2,400 surcharge rejected (logged in LSP variance score).`,
+    );
     pushToast({
       tone: "verified",
       title: "Locked quote enforced",
-      detail: `₹${(lockedQuote?.locked_total_inr ?? 38250).toLocaleString("en-IN")} remains binding.`,
+      detail: `₹${(lockedQuote?.locked_total_inr ?? 38250).toLocaleString("en-IN")} remains binding; variance score flagged.`,
     });
   }, [lockedQuote, pushToast]);
+
+  const routeDriftToBuyer = useCallback(() => {
+    const base = lockedQuote?.locked_total_inr ?? 38250;
+    const delta = rateDriftAlert?.delta_inr ?? 2400;
+    setDriftDismissed(true);
+    setDriftResolution(
+      `Exporter base (₹${base.toLocaleString("en-IN")}) protected; +₹${delta.toLocaleString("en-IN")} destination congestion delta routed to Buyer Seat (/c/demo) per Incoterm.`,
+    );
+    pushToast({
+      tone: "lens",
+      title: "Surcharge routed to Buyer Seat (/c/demo)",
+      detail: `Exporter base ₹${base.toLocaleString("en-IN")} stays locked; Buyer approves destination congestion directly.`,
+    });
+  }, [lockedQuote, rateDriftAlert, pushToast]);
+
+  const approveDriftAddendum = useCallback(() => {
+    const base = lockedQuote?.locked_total_inr ?? 38250;
+    const delta = rateDriftAlert?.delta_inr ?? 2400;
+    const nextTotal = base + delta;
+    setLockedQuote((prev) =>
+      prev
+        ? { ...prev, locked_total_inr: nextTotal }
+        : { ...SEED_QUOTE_LOCK, locked_total_inr: nextTotal },
+    );
+    setDriftDismissed(true);
+    setDriftResolution(
+      `Explicit exporter addendum approved with port notice proof: updated locked quote to ₹${nextTotal.toLocaleString("en-IN")}.`,
+    );
+    pushToast({
+      tone: "zari",
+      title: "Formal addendum approved",
+      detail: `Locked quote explicitly updated to ₹${nextTotal.toLocaleString("en-IN")} in audit log.`,
+    });
+  }, [lockedQuote, rateDriftAlert, pushToast]);
 
   const acceptBaton = useCallback(
     (role: LensRole) => {
@@ -705,9 +752,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         lockedQuote,
         rateDriftAlert,
         driftDismissed,
+        driftResolution,
         awardAndLockQuote,
         simulateRateDrift,
         keepLockedPrice,
+        routeDriftToBuyer,
+        approveDriftAddendum,
         batonChairs,
         acceptBaton,
         milestones,

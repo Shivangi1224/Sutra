@@ -188,6 +188,14 @@ export function ShipmentRoomPage() {
         </div>
       )}
 
+      {/* Always-visible Two-Key Baton Graph across all viewing lenses */}
+      <BatonNodeGraph
+        chairs={batonChairs}
+        incoterm={shipment.incoterm}
+        activeLens={lens}
+        onAcceptBaton={acceptBaton}
+      />
+
       {/* Transporter Phone Lens Inline View (Zero Prices!) */}
       {isPriceHidden ? (
         <motion.div
@@ -235,7 +243,6 @@ export function ShipmentRoomPage() {
       ) : (
         /* 3-Column Shipment Room matching Sutra_UI_Design.pdf Page 17 */
         <div className="space-y-5">
-          <BatonNodeGraph chairs={batonChairs} activeLens={lens} onAcceptBaton={acceptBaton} />
         <motion.div
           key={lens}
           initial={{ opacity: 0, y: 4 }}

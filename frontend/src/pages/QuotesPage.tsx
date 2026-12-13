@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { AlertTriangle, Check, Lock, Plus, Send, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
-import { AlertTriangle, Check, Lock, Plus, ShieldCheck } from "lucide-react";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { formatMoneyFromInr } from "../lib/fx";
 import type { Currency } from "../types/sutra";
 
 export function QuotesPage() {
   const {
+    activeShipment,
     quotes,
     currency,
     fxRates,
@@ -15,14 +16,19 @@ export function QuotesPage() {
     lockedQuote,
     rateDriftAlert,
     driftDismissed,
+    driftResolution,
     awardAndLockQuote,
     simulateRateDrift,
     keepLockedPrice,
+    routeDriftToBuyer,
+    approveDriftAddendum,
     setRequestQuotesOpen,
     pushToast,
   } = useWorkspace();
 
   const [reviewOpen, setReviewOpen] = useState(false);
+  const incoterm = activeShipment?.incoterm ?? "FOB";
+  const isBuyerDestinationLiability = ["EXW", "FCA", "FAS", "FOB"].includes(incoterm);
 
   const currencies: Array<{ id: Currency; label: string }> = [
     { id: "INR", label: "₹ INR" },
@@ -367,11 +373,11 @@ export function QuotesPage() {
           {driftDismissed ? (
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-xs text-ink">
-                <ShieldCheck className="h-5 w-5 text-[#0B8A75]" />
+                <ShieldCheck className="h-5 w-5 shrink-0 text-[#0B8A75]" />
                 <div>
                   <p className="font-bold">Locked quote of {m(lockedQuote?.locked_total_inr ?? 38250)} enforced</p>
                   <p className="text-muted-light">
-                    The +₹2,400 destination handling request remains blocked.
+                    {driftResolution ?? "The +₹2,400 destination handling request remains blocked."}
                   </p>
                 </div>
               </div>
@@ -386,22 +392,54 @@ export function QuotesPage() {
           ) : (
             <>
               <div>
-                <div className="flex items-center gap-2 text-sm font-bold text-[#B93829]">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  Rate-drift alarm · blocked
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[#B93829]">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    Rate-drift alarm · blocked (409)
+                  </div>
+                  <span className="rounded-full border border-lens/30 bg-[#EEF2FF] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#3730A3]">
+                    {isBuyerDestinationLiability
+                      ? `Incoterm ${incoterm}: Dest. Congestion = Buyer Liability`
+                      : `Incoterm ${incoterm}: Requires Proof Addendum`}
+                  </span>
                 </div>
                 <p className="mt-1.5 text-xs text-[#6B2D26] leading-relaxed">
                   {rateDriftAlert?.message ??
                     "Mumbai Freight asked for +₹2,400 on destination handling. Your locked quote of ₹38,250 stands."}
                 </p>
                 {reviewOpen && (
-                  <div className="mt-2.5 rounded-xl border border-conflict/25 bg-white p-3 text-[11px] text-ink">
-                    <p className="font-semibold">
-                      Attempted change: ₹38,250 → ₹40,650 (+6.27% · HTTP 409 Blocked)
-                    </p>
-                    <p className="mt-0.5 text-muted-light">
-                      Reason given by forwarder: &ldquo;Jebel Ali peak season THC surcharge&rdquo;
-                    </p>
+                  <div className="mt-2.5 space-y-2 rounded-xl border border-conflict/25 bg-white p-3 text-[11px] text-ink">
+                    <div>
+                      <p className="font-semibold">
+                        Attempted change: {m(lockedQuote?.locked_total_inr ?? 38250)} →{" "}
+                        {m((lockedQuote?.locked_total_inr ?? 38250) + (rateDriftAlert?.delta_inr ?? 2400))}{" "}
+                        (+{rateDriftAlert?.drift_pct ?? 6.27}% · HTTP 409 Blocked)
+                      </p>
+                      <p className="mt-0.5 text-muted-light">
+                        Reason given: &ldquo;Jebel Ali peak season THC surcharge&rdquo; ·{" "}
+                        {isBuyerDestinationLiability
+                          ? `Under ${incoterm}, exporter risk ended at ${activeShipment.origin_locode}; destination port fees belong to the Importer.`
+                          : `Under ${incoterm}, verify port authority notice before approving addendum.`}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={routeDriftToBuyer}
+                        className="sutra-press inline-flex items-center gap-1.5 rounded-lg bg-[#3730A3] px-3 py-1.5 text-[11px] font-semibold text-white"
+                      >
+                        <Send className="h-3 w-3" />
+                        Route +₹2,400 to Buyer (/c/demo)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={approveDriftAddendum}
+                        className="sutra-press inline-flex items-center gap-1.5 rounded-lg border border-border-light bg-ivory px-3 py-1.5 text-[11px] font-semibold text-ink"
+                      >
+                        <Check className="h-3 w-3 text-[#0B8A75]" />
+                        Approve Addendum (+₹2,400)
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -427,7 +465,7 @@ export function QuotesPage() {
                   }}
                   className="sutra-press rounded-xl border border-border-light bg-white px-4 py-2 text-xs font-semibold text-ink"
                 >
-                  Review request
+                  {reviewOpen ? "Hide resolution options" : "Review request"}
                 </button>
               </div>
             </>

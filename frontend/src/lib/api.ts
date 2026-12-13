@@ -324,10 +324,25 @@ export const sutraApi = {
       return { data, live: true };
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
+        const body = err.detail as { detail?: Partial<QuoteDriftAlert> } | undefined;
+        const serverAlert = body?.detail;
+        const lockedInr = serverAlert?.locked_total_inr ?? SEED_QUOTE_LOCK.locked_total_inr;
+        const attemptedInr =
+          serverAlert?.attempted_total_inr ?? attemptedTotalInr ?? SEED_RATE_DRIFT_ALERT.attempted_total_inr;
         return {
           data: SEED_QUOTE_LOCK,
           live: true,
-          driftAlert: SEED_RATE_DRIFT_ALERT,
+          driftAlert: {
+            ...SEED_RATE_DRIFT_ALERT,
+            quote_id: serverAlert?.quote_id ?? quoteId,
+            shipment_id: serverAlert?.shipment_id ?? SEED_QUOTE_LOCK.shipment_id,
+            locked_total_inr: lockedInr,
+            attempted_total_inr: attemptedInr,
+            delta_inr: Math.round(attemptedInr - lockedInr),
+            drift_pct: serverAlert?.drift_pct ?? SEED_RATE_DRIFT_ALERT.drift_pct,
+            is_blocked: true,
+            message: serverAlert?.message ?? SEED_RATE_DRIFT_ALERT.message,
+          },
         };
       }
       if (attemptedTotalInr && attemptedTotalInr > SEED_QUOTE_LOCK.locked_total_inr + 1) {
