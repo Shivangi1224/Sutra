@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Lock, Mail, MessageCircle, Send, Webhook, X } from "lucide-react";
 import { useWorkspace } from "../context/WorkspaceContext";
@@ -15,53 +15,85 @@ interface PartnerOption {
   channelNote: string;
 }
 
-const RFQ_PARTNERS: PartnerOption[] = [
-  {
-    lsp_id: "LSP-FF-001",
-    initials: "MF",
-    color: "#F7B93E",
-    name: "Mumbai Freight Solutions",
-    meta: "Forwarder · 112 clearances on HS 61",
+const CHANNEL_META: Record<
+  string,
+  { channel: ChannelType; label: string; note: string }
+> = {
+  logisys_webhook: {
     channel: "logisys_webhook",
-    channelLabel: "Logi-Sys webhook",
-    channelNote: "Lands in their system",
+    label: "Logi-Sys webhook",
+    note: "Lands in their system",
   },
-  {
-    lsp_id: "LSP-FF-002",
-    initials: "AL",
-    color: "#7C6CFF",
-    name: "Anchor Line Cargo",
-    meta: "Forwarder · 58 clearances on HS 61",
+  logisys_csv: {
+    channel: "logisys_webhook",
+    label: "Logi-Sys EDI",
+    note: "Syncs to their ERP",
+  },
+  email: {
     channel: "email",
-    channelLabel: "Gmail",
-    channelNote: "Replies come back here",
+    label: "Gmail",
+    note: "Replies come back here",
   },
-  {
-    lsp_id: "LSP-FF-003",
-    initials: "GB",
-    color: "#F7B93E",
-    name: "Gulf Bridge Forwarding",
-    meta: "Forwarder · 34 clearances on HS 61",
+  whatsapp: {
     channel: "whatsapp",
-    channelLabel: "WhatsApp",
-    channelNote: "Reply with a number",
+    label: "WhatsApp",
+    note: "Reply with a number",
   },
-];
+};
 
 export function RequestQuotesDialog() {
   const {
     requestQuotesOpen,
     setRequestQuotesOpen,
+    activeShipment,
+    lsps,
+    selectedPartnerIds,
     currency,
     setCurrency,
     dispatchRfqs,
   } = useWorkspace();
 
-  const [checkedIds, setCheckedIds] = useState<string[]>([
-    "LSP-FF-001",
-    "LSP-FF-002",
-    "LSP-FF-003",
-  ]);
+  const partnerOptions = useMemo<PartnerOption[]>(() => {
+    const chosen = lsps.filter((l) => selectedPartnerIds.includes(l.lsp_id));
+    const pool =
+      chosen.length > 0
+        ? chosen
+        : lsps.filter((l) => !l.ruled_out_reason).slice(0, 3);
+
+    return pool.map((lsp) => {
+      const ch = CHANNEL_META[lsp.preferred_channel] ?? CHANNEL_META.email;
+      const totalClearances = Object.values(lsp.hs_track_records ?? {}).reduce(
+        (sum, n) => sum + n,
+        0,
+      );
+      return {
+        lsp_id: lsp.lsp_id,
+        initials:
+          lsp.initials ??
+          lsp.company_name
+            .split(" ")
+            .slice(0, 2)
+            .map((w) => w[0])
+            .join("")
+            .toUpperCase(),
+        color: lsp.avatar_color ?? "#F7B93E",
+        name: lsp.company_name,
+        meta: `${lsp.location_label ?? lsp.service_category} · ${totalClearances} verified clearances`,
+        channel: ch.channel,
+        channelLabel: ch.label,
+        channelNote: ch.note,
+      };
+    });
+  }, [lsps, selectedPartnerIds]);
+
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (requestQuotesOpen) {
+      setCheckedIds(partnerOptions.map((p) => p.lsp_id));
+    }
+  }, [requestQuotesOpen, partnerOptions]);
+
   const [dueOption, setDueOption] = useState<"Tomorrow 12:00" | "Tue 10:00" | "Pick a time">(
     "Tue 10:00"
   );
@@ -81,14 +113,28 @@ export function RequestQuotesDialog() {
     if (checkedIds.length === 0 || sending) return;
     setSending(true);
     try {
-      const channels = RFQ_PARTNERS.filter((p) => checkedIds.includes(p.lsp_id)).map(
-        (p) => p.channel
+      const channels = Array.from(
+        new Set(
+          partnerOptions
+            .filter((p) => checkedIds.includes(p.lsp_id))
+            .map((p) => p.channel),
+        ),
       );
       await dispatchRfqs(checkedIds, channels, activeDue);
     } finally {
       setSending(false);
     }
   };
+
+  const primaryItem = activeShipment?.items?.[0];
+  const totalCartons = activeShipment?.items?.reduce((s, i) => s + i.cartons, 0) ?? 20;
+  const totalWeight = activeShipment?.items?.reduce((s, i) => s + i.gross_weight_kg, 0) ?? 250;
+  const whatsappPartners = partnerOptions.filter(
+    (p) => checkedIds.includes(p.lsp_id) && p.channel === "whatsapp",
+  );
+  const emailPartners = partnerOptions.filter(
+    (p) => checkedIds.includes(p.lsp_id) && p.channel === "email",
+  );
 
   return (
     <Dialog.Root open={requestQuotesOpen} onOpenChange={setRequestQuotesOpen}>
@@ -101,7 +147,10 @@ export function RequestQuotesDialog() {
                 Request quotes
               </Dialog.Title>
               <Dialog.Description className="mt-1.5 text-sm text-muted-light">
-                <span className="font-mono text-xs text-ink">SHP-1001</span> · Pune to Jebel Ali
+                <span className="font-mono text-xs text-ink">
+                  {activeShipment?.shipment_id ?? "SHP-1001"}
+                </span>{" "}
+                · {activeShipment?.exporter_name ?? "Exporter"}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -121,25 +170,26 @@ export function RequestQuotesDialog() {
               <div className="rounded-xl border border-border-light bg-ivory-surface px-3.5 py-2.5">
                 <p className="text-[11px] text-muted-light">Lane</p>
                 <p className="mt-0.5 text-sm font-semibold text-ink">
-                  Nhava Sheva → Jebel Ali
+                  {activeShipment?.origin_locode ?? "INNSA"} →{" "}
+                  {activeShipment?.destination_locode ?? "AEJEA"}
                 </p>
               </div>
               <div className="rounded-xl border border-border-light bg-ivory-surface px-3.5 py-2.5">
                 <p className="text-[11px] text-muted-light">Cargo</p>
                 <p className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
-                  20 cartons · 250 kg
+                  {totalCartons} cartons · {totalWeight} kg
                 </p>
               </div>
               <div className="rounded-xl border border-border-light bg-ivory-surface px-3.5 py-2.5">
                 <p className="text-[11px] text-muted-light">HS code</p>
                 <p className="mt-0.5 font-mono text-sm font-semibold text-ink">
-                  61091000
+                  {primaryItem?.hs_code ?? "61091000"}
                 </p>
               </div>
               <div className="rounded-xl border border-border-light bg-ivory-surface px-3.5 py-2.5 sm:col-span-2">
                 <p className="text-[11px] text-muted-light">Terms</p>
                 <p className="mt-0.5 text-sm font-semibold text-ink">
-                  FOB · shared container
+                  {activeShipment?.incoterm ?? "FOB"} · {activeShipment?.container_type ?? "20GP"}
                 </p>
               </div>
               <div className="rounded-xl border border-border-light bg-ivory-surface px-3.5 py-2.5">
@@ -151,13 +201,15 @@ export function RequestQuotesDialog() {
 
           <div className="mt-5">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-ink">Send to</p>
+              <p className="text-xs font-semibold text-ink">
+                Send to ({partnerOptions.length} selected)
+              </p>
               <p className="text-xs text-muted-light">
                 Each partner gets it on their preferred channel
               </p>
             </div>
             <div className="mt-2.5 space-y-2.5">
-              {RFQ_PARTNERS.map((partner) => {
+              {partnerOptions.map((partner) => {
                 const checked = checkedIds.includes(partner.lsp_id);
                 return (
                   <label
@@ -281,17 +333,86 @@ export function RequestQuotesDialog() {
             </div>
           </div>
 
-          <div className="mt-5 rounded-xl border border-border-light bg-ivory-surface p-3.5">
-            <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-light">
-              <MessageCircle className="h-3.5 w-3.5 text-verified" />
-              Preview on WhatsApp
-            </p>
-            <p className="mt-1.5 text-xs leading-relaxed text-ink">
-              Hi Gulf Bridge, ABC Textiles needs a quote: 20 cartons (250 kg), Nhava
-              Sheva to Jebel Ali, FOB, HS 61091000, ready Mon 14 Dec. Please reply with
-              your all-in number and free detention days by {activeDue}.
-            </p>
-          </div>
+          {whatsappPartners.length > 0 && (
+            <div className="mt-5 rounded-xl border border-border-light bg-ivory-surface p-3.5">
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-light">
+                <MessageCircle className="h-3.5 w-3.5 text-verified" />
+                Preview on WhatsApp ({whatsappPartners.map((p) => p.name).join(", ")})
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-ink">
+                Hi {whatsappPartners[0].name},{" "}
+                {activeShipment?.exporter_name ?? "Exporter"} needs a quote:{" "}
+                {totalCartons} cartons ({totalWeight} kg),{" "}
+                {activeShipment?.origin_locode ?? "INNSA"} to{" "}
+                {activeShipment?.destination_locode ?? "AEJEA"},{" "}
+                {activeShipment?.incoterm ?? "FOB"}, HS{" "}
+                {primaryItem?.hs_code ?? "61091000"}, ready Mon 14 Dec. Please
+                reply with your all-in number and free detention days by{" "}
+                {activeDue}.
+              </p>
+            </div>
+          )}
+
+          {emailPartners.length > 0 && (
+            <div className="mt-3 rounded-xl border border-border-light bg-white p-3.5 shadow-xs">
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-light">
+                <Mail className="h-3.5 w-3.5 text-ink" />
+                Preview on Gmail ({emailPartners.map((p) => p.name).join(", ")})
+              </p>
+              <div className="mt-2 rounded-lg border border-border-light/80 bg-[#FAFAFA] p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-ink">
+                    [RFQ {activeShipment?.shipment_id ?? "SHP-1001"}]{" "}
+                    {activeShipment?.origin_locode ?? "INNSA"} -&gt;{" "}
+                    {activeShipment?.destination_locode ?? "AEJEA"} (
+                    {activeShipment?.container_type ?? "20GP"},{" "}
+                    {activeShipment?.incoterm ?? "FOB"})
+                  </span>
+                  <span className="rounded bg-[#E8EAED] px-1.5 py-0.5 text-[10px] font-medium text-[#5F6368]">
+                    Inbox
+                  </span>
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-midnight text-[10px] font-bold text-zari">
+                    {(activeShipment?.exporter_name ?? "EX")
+                      .split(" ")
+                      .slice(0, 2)
+                      .map((w) => w[0])
+                      .join("")
+                      .toUpperCase()}
+                  </span>
+                  <div className="text-[11px] leading-tight">
+                    <div className="font-semibold text-ink">
+                      {activeShipment?.exporter_name ?? "Exporter"} via Sutra
+                    </div>
+                    <div className="text-[10px] text-muted-light">
+                      to {emailPartners[0].name}
+                    </div>
+                  </div>
+                </div>
+                <p className="mt-2 text-xs text-ink">
+                  1-Click RFQ for{" "}
+                  <span className="font-mono">
+                    {activeShipment?.shipment_id ?? "SHP-1001"}
+                  </span>
+                  . Reply or open:{" "}
+                  <span className="text-[#1A73E8] underline">
+                    http://localhost:3000/g/
+                    {activeShipment?.shipment_id ?? "SHP-1001"}-
+                    {emailPartners[0].lsp_id}
+                  </span>
+                </p>
+                <div className="mt-2.5 flex items-center gap-2 text-[11px] text-[#5F6368]">
+                  <span className="rounded-full border border-[#DADCE0] bg-white px-3 py-1 font-medium">
+                    ↩ Reply
+                  </span>
+                  <span className="rounded-full border border-[#DADCE0] bg-white px-3 py-1 font-medium">
+                    ↪ Forward
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border-light">
             <p className="flex items-center gap-1.5 text-xs text-muted-light">
