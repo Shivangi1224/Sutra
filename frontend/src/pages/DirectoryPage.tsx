@@ -30,6 +30,7 @@ export function DirectoryPage() {
     lane: string;
     mode: string;
     model: string;
+    understoodChips: string[];
     matches: Array<{
       lsp: (typeof lsps)[0];
       match_score: number;
@@ -57,11 +58,28 @@ export function DirectoryPage() {
       const origin = String(parsed.origin_locode ?? "INNSA");
       const dest = String(parsed.destination_locode ?? "AEJEA");
       const hsLabel = res.data.effective_hs ? ` · HS ${res.data.effective_hs}` : "";
+      const categoryMap: Record<string, string> = {
+        freight_forwarder: "Freight forwarder",
+        customs_broker: "Customs agent",
+        transporter: "Transporter",
+        warehouse: "Warehouse",
+        shipping_line: "Shipping line",
+      };
+      const catLabel = categoryMap[String(parsed.service_category ?? "")] ?? "Partner";
+      const cargoLabel = String(parsed.cargo_category ?? "General Cargo");
+      const containerLabel = String(parsed.container_type ?? "40HC");
+      const chips = [
+        catLabel,
+        res.data.effective_hs ? `HS ${res.data.effective_hs} · ${cargoLabel}` : cargoLabel,
+        `${origin} → ${dest}`,
+        containerLabel,
+      ];
       setNlpResult({
         live: res.live,
         lane: `${origin} → ${dest}${hsLabel}`,
         mode: res.data.telemetry?.execution_mode ?? "deterministic",
         model: res.data.telemetry?.model_name ?? "none",
+        understoodChips: chips,
         matches: res.data.matches ?? [],
         disqualified: res.data.disqualified ?? [],
       });
@@ -140,15 +158,17 @@ export function DirectoryPage() {
         </button>
       </form>
 
-      {/* Understood chips */}
+      {/* Understood chips (dynamically updated from NLP response) */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-light mr-1">What Sutra understood</span>
-        {[
-          "Customs agent",
-          "HS 08 · fresh fruit · APEDA",
-          "INNSA",
-          "Variance under 2%",
-        ].map((chip) => (
+        {(
+          nlpResult?.understoodChips ?? [
+            "Customs agent",
+            "HS 08 · fresh fruit · APEDA",
+            "INNSA",
+            "Variance under 2%",
+          ]
+        ).map((chip) => (
           <span
             key={chip}
             className="rounded-full bg-white px-3 py-1 font-medium text-ink shadow-sm"
@@ -158,7 +178,11 @@ export function DirectoryPage() {
         ))}
         <span className="inline-flex items-center gap-1.5 rounded-full bg-lens/12 px-3 py-1 font-semibold text-lens">
           <Cpu className="h-3.5 w-3.5" />
-          {searchingNlp ? "Matching…" : "Rules decide who qualifies"}
+          {searchingNlp
+            ? "Matching…"
+            : nlpResult
+              ? `${nlpResult.mode} (${nlpResult.model})`
+              : "Rules decide who qualifies"}
         </span>
       </div>
 
