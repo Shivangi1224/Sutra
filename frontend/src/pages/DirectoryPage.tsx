@@ -243,11 +243,7 @@ export function DirectoryPage() {
         ))}
         <span className="inline-flex items-center gap-1.5 rounded-full bg-lens/12 px-3 py-1 font-semibold text-lens">
           <Cpu className="h-3.5 w-3.5" />
-          {searching
-            ? "Matching…"
-            : nlpResult
-              ? `${nlpResult.mode} (${nlpResult.model})`
-              : "Rules decide who qualifies"}
+          {searching ? "Matching…" : "Rules decide who qualifies"}
         </span>
       </div>
 

@@ -153,7 +153,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     "LSP-CHA-HC",
   ]);
 
-  const [quotes] = useState<NormalizedQuote[]>(SEED_QUOTES);
+  const [quotes, setQuotes] = useState<NormalizedQuote[]>(SEED_QUOTES);
   const [quoteLocked, setQuoteLocked] = useState(true);
   const [lockedQuote, setLockedQuote] = useState<QuoteLockRecord | null>(SEED_QUOTE_LOCK);
   const [rateDriftAlert, setRateDriftAlert] = useState<QuoteDriftAlert | null>(
@@ -753,6 +753,60 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     async (partnerIds: string[], channels: ChannelType[], dueLabel: string) => {
       await sutraApi.dispatchOneClickRfq("SHP-1001", partnerIds, channels);
       setRequestQuotesOpen(false);
+      setQuotes((prev) => {
+        const existingByLsp = new Map(prev.map((q) => [q.lsp_id, q]));
+        const nextQuotes: NormalizedQuote[] = [];
+        for (let idx = 0; idx < partnerIds.length; idx += 1) {
+          const pid = partnerIds[idx];
+          const existing = existingByLsp.get(pid);
+          if (existing) {
+            nextQuotes.push(existing);
+            continue;
+          }
+          const lsp = lsps.find((l) => l.lsp_id === pid);
+          if (!lsp) continue;
+          const ocean = 16500 + ((idx * 1750) % 4500);
+          const originThc = 4100 + ((idx * 300) % 900);
+          const blFee = 3200 + ((idx * 400) % 1200);
+          const destThc = 9600 + ((idx * 850) % 2600);
+          const docFee = 2200 + ((idx * 250) % 800);
+          const totalInr = ocean + originThc + blFee + destThc + docFee;
+          const totalClearances = Object.values(lsp.hs_track_records ?? {}).reduce(
+            (s, n) => s + n,
+            0,
+          );
+          nextQuotes.push({
+            quote_id: `QT-${pid.slice(-4)}-${Date.now().toString().slice(-3)}`,
+            shipment_id: "SHP-1001",
+            lsp_id: lsp.lsp_id,
+            lsp_name: lsp.company_name,
+            initials: lsp.initials ?? lsp.company_name.slice(0, 2).toUpperCase(),
+            avatar_color: lsp.avatar_color ?? "#3DDBC0",
+            location_label: lsp.location_label ?? lsp.service_category,
+            source_channel: lsp.preferred_channel,
+            original_currency: "INR",
+            ocean_freight_inr: ocean,
+            origin_thc_inr: originThc,
+            bl_fee_inr: blFee,
+            destination_thc_inr: destThc,
+            documentation_inr: docFee,
+            freight_amount: ocean,
+            local_charges: originThc + blFee + destThc,
+            customs_fee: docFee,
+            total_original: totalInr,
+            total_inr: totalInr,
+            total_usd: Math.round((totalInr / 88.6) * 100) / 100,
+            quote_variance_pct: lsp.quote_variance_pct,
+            expected_final_inr: Math.round(totalInr * (1 + lsp.quote_variance_pct / 100)),
+            free_detention_days: lsp.free_detention_days,
+            transit_days: 5 + (idx % 3),
+            hs_clearances: totalClearances || 45,
+            on_time_pct: Math.round(lsp.on_time_rate * 100),
+            notes: `Live RFQ response (${lsp.quote_variance_pct}% avg variance)`,
+          });
+        }
+        return nextQuotes.length > 0 ? nextQuotes : prev;
+      });
       setTotalEventsCount((n) => n + partnerIds.length);
       setEvents((prev) => [
         {

@@ -79,6 +79,7 @@ class SmartMatchingAgent:
         used_embedding_model = "deterministic"
         query_vec: Optional[List[float]] = None
         ollama_checked = False
+        embed_calls = 0
 
         for lsp in directory:
             if lsp.service_category != rfq.service_category:
@@ -103,7 +104,11 @@ class SmartMatchingAgent:
                     query_vec, _ = get_embedding(rfq.cargo_category)
                     ollama_checked = True
                 spec_text = ", ".join(lsp.cargo_specialties)
-                spec_vec, source = (get_embedding(spec_text) if query_vec is not None else (None, "fallback"))
+                if query_vec is not None and embed_calls < 4:
+                    spec_vec, source = get_embedding(spec_text)
+                    embed_calls += 1
+                else:
+                    spec_vec, source = (None, "fallback")
 
                 if query_vec is not None and spec_vec is not None:
                     sim = cosine_similarity(query_vec, spec_vec)
