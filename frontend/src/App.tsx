@@ -3,6 +3,7 @@ import { WorkspaceProvider } from "./context/WorkspaceContext";
 import { AppShell } from "./components/AppShell";
 import { LandingPage } from "./pages/LandingPage";
 import { HomePage } from "./pages/HomePage";
+import { ShipmentsPage } from "./pages/ShipmentsPage";
 import { ShipmentRoomPage } from "./pages/ShipmentRoomPage";
 import { DirectoryPage } from "./pages/DirectoryPage";
 import { QuotesPage } from "./pages/QuotesPage";
@@ -21,6 +22,7 @@ export function App() {
 
           <Route path="/app" element={<AppShell />}>
             <Route index element={<HomePage />} />
+            <Route path="shipments" element={<ShipmentsPage />} />
             <Route path="shipments/:shipmentId" element={<ShipmentRoomPage />} />
             <Route path="directory" element={<DirectoryPage />} />
             <Route path="quotes" element={<QuotesPage />} />

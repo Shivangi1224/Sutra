@@ -37,6 +37,7 @@ import {
   SEED_TRANSPORT_EXTRACT,
 } from "../data/seed";
 import { sutraApi } from "../lib/api";
+import { enrichLsp, enrichShipment } from "../lib/enrich";
 
 export interface ToastNotice {
   id: string;
@@ -54,17 +55,20 @@ interface WorkspaceContextValue {
 
   shipments: ShipmentRecord[];
   activeShipment: ShipmentRecord;
+  refreshShipments: () => Promise<void>;
   addShipment: (input: {
+    exporter_name?: string;
     origin_locode: string;
     origin_name: string;
     destination_locode: string;
     destination_name: string;
     incoterm: ShipmentRecord["incoterm"];
+    container_type?: string;
     description: string;
     hs_code: string;
     cartons: number;
     gross_weight_kg: number;
-  }) => void;
+  }) => Promise<ShipmentRecord>;
 
   lsps: LSPProfile[];
   selectedPartnerIds: string[];
@@ -142,7 +146,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [fxSource, setFxSource] = useState("deterministic_fallback");
 
   const [shipments, setShipments] = useState<ShipmentRecord[]>(SEED_SHIPMENTS);
-  const [lsps] = useState<LSPProfile[]>(SEED_LSPS);
+  const [lsps, setLsps] = useState<LSPProfile[]>(SEED_LSPS);
   const [selectedPartnerIds, setSelectedPartnerIds] = useState<string[]>([
     "LSP-CHA-KC",
     "LSP-CHA-001",
@@ -191,6 +195,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  const refreshShipments = useCallback(async () => {
+    const res = await sutraApi.listShipments();
+    if (res.live && res.data.length > 0) {
+      setShipments(res.data.map(enrichShipment));
+    }
+  }, []);
+
   // Probe anuj-devspace/logithon backend on startup; hydrate live state while keeping UI design fields
   useEffect(() => {
     let active = true;
@@ -199,13 +210,21 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       setBackendLive(ok);
       if (ok) {
-        const [fx, telemetry, guestTok, liveConflicts] = await Promise.all([
+        const [fx, telemetry, guestTok, liveConflicts, liveShipments, liveLsps] = await Promise.all([
           sutraApi.getCurrencySettings(false),
           sutraApi.getTelemetrySummary(),
           sutraApi.createGuestToken("SHP-1001", "transporter", "Western Road Cargo (Driver: Ramesh)"),
           sutraApi.listConflicts("SHP-1001"),
+          sutraApi.listShipments(),
+          sutraApi.listLsps(),
         ]);
         if (!active) return;
+        if (liveShipments.live && liveShipments.data.length > 0) {
+          setShipments(liveShipments.data.map(enrichShipment));
+        }
+        if (liveLsps.live && liveLsps.data.length > 0) {
+          setLsps(liveLsps.data.map((l, idx) => enrichLsp(l, idx)));
+        }
         if (fx.live) {
           setCurrencyState(fx.data.default_currency);
           setFxRates(fx.data.fx_rates_to_inr);
@@ -260,34 +279,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const addShipment = useCallback(
     async (input: {
+      exporter_name?: string;
       origin_locode: string;
       origin_name: string;
       destination_locode: string;
       destination_name: string;
       incoterm: ShipmentRecord["incoterm"];
+      container_type?: string;
       description: string;
       hs_code: string;
       cartons: number;
       gross_weight_kg: number;
-    }) => {
-      const netKg = Math.round(input.gross_weight_kg * 0.94);
-      const qty = input.cartons * 50;
-      const total = input.cartons * 250;
+    }): Promise<ShipmentRecord> => {
+      const cartons = Math.max(1, Number(input.cartons) || 20);
+      const grossKg = Math.max(1, Number(input.gross_weight_kg) || 250);
+      const netKg = Math.max(1, Math.round(grossKg * 0.94));
+      const qty = cartons * 50;
+      const total = cartons * 250;
+      const exporter = input.exporter_name?.trim() || "ABC Textiles, Pune";
+      const container = input.container_type?.trim() || "20GP";
+
       const created = await sutraApi.createShipment({
-        exporter_name: "ABC Textiles, Pune",
+        exporter_name: exporter,
         origin_locode: input.origin_locode,
         destination_locode: input.destination_locode,
         incoterm: input.incoterm,
         currency: "USD",
-        container_type: "20GP",
+        container_type: container,
         items: [
           {
-            description: input.description,
-            hs_code: input.hs_code,
+            description: input.description.trim() || "Export Consignment",
+            hs_code: input.hs_code.replace(/\./g, "").trim() || "61091000",
             quantity: qty,
-            cartons: input.cartons,
+            cartons,
             net_weight_kg: netKg,
-            gross_weight_kg: input.gross_weight_kg,
+            gross_weight_kg: grossKg,
             unit_price: 5.0,
             line_total: total,
           },
@@ -296,23 +322,51 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         required_services: ["freight_forwarder", "customs_broker", "transporter"],
       });
 
-      const newRec: ShipmentRecord = {
+      const newRec = enrichShipment({
         ...created.data,
         origin_name: input.origin_name,
         destination_name: input.destination_name,
-        container_type: `${input.incoterm} · ${input.cartons} cartons`,
+        container_type: `${input.incoterm} · ${cartons} cartons`,
         stage_label: "Quotes requested",
         cutoff_label: "4d 12h",
-        baton_holder: "ABC Textiles",
+        baton_holder: exporter.split(",")[0],
         baton_note: "Awaiting quotes",
-      };
-      setShipments((prev) => [newRec, ...prev]);
+      });
+
+      if (created.live) {
+        setBackendLive(true);
+        const [listed, telemetry] = await Promise.all([
+          sutraApi.listShipments(),
+          sutraApi.getTelemetrySummary(),
+        ]);
+        if (listed.live && listed.data.length > 0) {
+          const enrichedList = listed.data.map((s) =>
+            s.shipment_id === newRec.shipment_id ? newRec : enrichShipment(s)
+          );
+          setShipments(
+            enrichedList.some((s) => s.shipment_id === newRec.shipment_id)
+              ? enrichedList
+              : [newRec, ...enrichedList]
+          );
+        } else {
+          setShipments((prev) => [newRec, ...prev]);
+        }
+        if (telemetry.live) {
+          setTotalEventsCount(telemetry.data.total_events || 41);
+          setDeterministicPct(Math.round(telemetry.data.deterministic_pct || 73));
+          setTotalCostUsd(telemetry.data.total_cost_usd ?? 0.004);
+        }
+      } else {
+        setShipments((prev) => [newRec, ...prev]);
+      }
+
       setNewShipmentOpen(false);
       pushToast({
         tone: "zari",
         title: `${newRec.shipment_id} created`,
-        detail: `${input.origin_name} → ${input.destination_name} · ${input.cartons} cartons`,
+        detail: `${input.origin_name} → ${input.destination_name} · ${cartons} cartons`,
       });
+      return newRec;
     },
     [pushToast]
   );
@@ -742,6 +796,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setCurrency,
         shipments,
         activeShipment,
+        refreshShipments,
         addShipment,
         lsps,
         selectedPartnerIds,

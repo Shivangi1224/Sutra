@@ -1,14 +1,20 @@
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Check, Cpu, Search, Sparkles } from "lucide-react";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { sutraApi } from "../lib/api";
 import { LspVarianceChart } from "../components/AnalyticsCharts";
+import { enrichLsp } from "../lib/enrich";
+import type { LSPProfile } from "../types/sutra";
 
 export function DirectoryPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialQ = searchParams.get("q") ?? "";
+
   const {
     lsps,
+    activeShipment,
     selectedPartnerIds,
     togglePartnerSelection,
     clearPartnerSelection,
@@ -17,13 +23,15 @@ export function DirectoryPage() {
   } = useWorkspace();
 
   const [query, setQuery] = useState(
-    "A reliable customs agent for fresh mangoes out of JNPT, with no surprise charges"
+    initialQ || "A reliable customs agent for fresh mangoes out of JNPT, with no surprise charges"
   );
-  const [serviceFilter, setServiceFilter] = useState<string>("customs_broker");
-  const [cargoFilter, setCargoFilter] = useState<string>("08");
-  const [portFilter, setPortFilter] = useState<string>("INNSA");
-  const [maxVariance, setMaxVariance] = useState<number>(2);
-  const [certFilter, setCertFilter] = useState<string>("APEDA");
+  const [serviceFilter, setServiceFilter] = useState<string>(
+    initialQ ? "all" : "customs_broker"
+  );
+  const [cargoFilter, setCargoFilter] = useState<string>(initialQ ? "all" : "08");
+  const [portFilter, setPortFilter] = useState<string>(initialQ ? "all" : "INNSA");
+  const [maxVariance, setMaxVariance] = useState<number>(initialQ ? 10 : 2);
+  const [certFilter, setCertFilter] = useState<string>(initialQ ? "all" : "APEDA");
   const [sortBy, setSortBy] = useState<"best" | "variance" | "detention">("best");
   const [nlpResult, setNlpResult] = useState<{
     live: boolean;
@@ -39,7 +47,13 @@ export function DirectoryPage() {
     }>;
     disqualified: Array<{ lsp_id: string; company_name: string; reasons: string[] }>;
   } | null>(null);
-  const [searchingNlp, setSearchingNlp] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [nlpResults, setNlpResults] = useState<LSPProfile[] | null>(null);
+  const [understoodChips, setUnderstoodChips] = useState<string[]>(
+    initialQ
+      ? [`Search: ${initialQ}`]
+      : ["Customs agent", "HS 08 · fresh fruit · APEDA", "INNSA", "Variance ≤ 2%"]
+  );
 
   const clearFilters = () => {
     setServiceFilter("all");
@@ -47,64 +61,116 @@ export function DirectoryPage() {
     setPortFilter("all");
     setMaxVariance(10);
     setCertFilter("all");
-  };
-
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSearchingNlp(true);
-    try {
-      const res = await sutraApi.matchPartnersNlp(query, "SHP-1001");
-      const parsed = res.data.parsed_rfq ?? {};
-      const origin = String(parsed.origin_locode ?? "INNSA");
-      const dest = String(parsed.destination_locode ?? "AEJEA");
-      const hsLabel = res.data.effective_hs ? ` · HS ${res.data.effective_hs}` : "";
-      const categoryMap: Record<string, string> = {
-        freight_forwarder: "Freight forwarder",
-        customs_broker: "Customs agent",
-        transporter: "Transporter",
-        warehouse: "Warehouse",
-        shipping_line: "Shipping line",
-      };
-      const catLabel = categoryMap[String(parsed.service_category ?? "")] ?? "Partner";
-      const cargoLabel = String(parsed.cargo_category ?? "General Cargo");
-      const containerLabel = String(parsed.container_type ?? "40HC");
-      const chips = [
-        catLabel,
-        res.data.effective_hs ? `HS ${res.data.effective_hs} · ${cargoLabel}` : cargoLabel,
-        `${origin} → ${dest}`,
-        containerLabel,
-      ];
-      setNlpResult({
-        live: res.live,
-        lane: `${origin} → ${dest}${hsLabel}`,
-        mode: res.data.telemetry?.execution_mode ?? "deterministic",
-        model: res.data.telemetry?.model_name ?? "none",
-        understoodChips: chips,
-        matches: res.data.matches ?? [],
-        disqualified: res.data.disqualified ?? [],
-      });
-      pushToast({
-        tone: res.data.matches.length === 0 ? "conflict" : "lens",
-        title:
-          res.data.matches.length === 0
-            ? "0 partners qualified"
-            : "Intent parsed & rules applied",
-        detail: res.live
-          ? `${res.data.matches.length} matched (${res.data.disqualified?.length ?? 0} disqualified) via ${res.data.telemetry?.model_name ?? "rules"}.`
-          : "Matched verified specialists (offline fallback).",
-      });
-    } finally {
-      setSearchingNlp(false);
+    setNlpResult(null);
+    setNlpResults(null);
+    setUnderstoodChips([]);
+    if (searchParams.has("q")) {
+      setSearchParams({});
     }
   };
 
+  const runSearch = useCallback(
+    async (text: string, silent = false) => {
+      const trimmed = text.trim();
+      if (!trimmed) {
+        clearFilters();
+        return;
+      }
+      setSearching(true);
+      try {
+        const res = await sutraApi.matchPartnersNlp(
+          trimmed,
+          activeShipment?.shipment_id ?? "SHP-1001"
+        );
+        const uf = (res.data.understood_filters ?? {}) as {
+          service_category?: string | null;
+          hs_prefix?: string | null;
+          origin?: string | null;
+          max_variance_pct?: number | null;
+          cert?: string | null;
+        };
+
+        setServiceFilter(uf.service_category ?? "all");
+        setCargoFilter(uf.hs_prefix ? String(uf.hs_prefix).slice(0, 2) : "all");
+        setPortFilter(uf.origin ?? "all");
+        setMaxVariance(uf.max_variance_pct !== null && uf.max_variance_pct !== undefined ? uf.max_variance_pct : 10);
+        setCertFilter(uf.cert ?? "all");
+
+        const ranked = (res.data.matches ?? []).map((m, idx) =>
+          enrichLsp(
+            {
+              ...m.lsp,
+              highlights:
+                m.deterministic_reasons && m.deterministic_reasons.length > 0
+                  ? m.deterministic_reasons.slice(0, 2)
+                  : m.lsp.highlights,
+            },
+            idx
+          )
+        );
+        const chips =
+          res.data.understood_chips && res.data.understood_chips.length > 0
+            ? res.data.understood_chips
+            : [`Keyword: ${trimmed}`];
+        const parsed = (res.data.parsed_rfq ?? {}) as Record<string, unknown>;
+        const origin = String(parsed.origin_locode ?? uf.origin ?? "INNSA");
+        const dest = String(parsed.destination_locode ?? "AEJEA");
+        const hsLabel = res.data.effective_hs ? ` · HS ${res.data.effective_hs}` : "";
+        setNlpResults(ranked);
+        setUnderstoodChips(chips);
+        setNlpResult({
+          live: res.live,
+          lane: `${origin} → ${dest}${hsLabel}`,
+          mode: res.data.telemetry?.execution_mode ?? "deterministic",
+          model: res.data.telemetry?.model_name ?? "none",
+          understoodChips: chips,
+          matches: (res.data.matches ?? []).map((m, idx) => ({
+            ...m,
+            lsp: enrichLsp(m.lsp, idx),
+          })),
+          disqualified: res.data.disqualified ?? [],
+        });
+
+        if (!silent) {
+          pushToast({
+            tone: "lens",
+            title: `Found ${ranked.length} matching partner${ranked.length === 1 ? "" : "s"}`,
+            detail: res.live
+              ? "Ranked live from SQLite DB via Capability Graph & NLP."
+              : "Filtered locally from verified partners.",
+          });
+        }
+      } finally {
+        setSearching(false);
+      }
+    },
+    [activeShipment?.shipment_id, pushToast]
+  );
+
+  useEffect(() => {
+    const qParam = searchParams.get("q");
+    if (qParam && qParam.trim()) {
+      setQuery(qParam);
+      void runSearch(qParam, true);
+    }
+  }, [searchParams, runSearch]);
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runSearch(query, false);
+  };
+
+  const baseList = nlpResults ?? lsps;
+
   const qualifying = useMemo(() => {
-    const list = lsps.filter((p) => {
+    const list = baseList.filter((p) => {
       if (p.ruled_out_reason) return false;
       if (serviceFilter !== "all" && p.service_category !== serviceFilter) return false;
       if (portFilter !== "all" && !p.supported_locodes.includes(portFilter)) return false;
       if (p.quote_variance_pct > maxVariance) return false;
-      if (certFilter !== "all" && !p.certifications.includes(certFilter)) return false;
+      if (certFilter !== "all" && !p.certifications.some((c) => c.toLowerCase().includes(certFilter.toLowerCase()))) {
+        return false;
+      }
       if (cargoFilter !== "all") {
         const hasHs = Object.keys(p.hs_track_records).some((k) =>
           k.startsWith(cargoFilter)
@@ -114,12 +180,16 @@ export function DirectoryPage() {
       return true;
     });
 
+    if (nlpResults && sortBy === "best") {
+      return list;
+    }
+
     return [...list].sort((a, b) => {
       if (sortBy === "variance") return a.quote_variance_pct - b.quote_variance_pct;
       if (sortBy === "detention") return b.free_detention_days - a.free_detention_days;
       return b.avg_sla_score - a.avg_sla_score;
     });
-  }, [lsps, serviceFilter, portFilter, maxVariance, certFilter, cargoFilter, sortBy]);
+  }, [baseList, nlpResults, serviceFilter, portFilter, maxVariance, certFilter, cargoFilter, sortBy]);
 
   const selectedPartners = lsps.filter((l) => selectedPartnerIds.includes(l.lsp_id));
 
@@ -134,9 +204,9 @@ export function DirectoryPage() {
         </p>
       </div>
 
-      {/* Mango NLP search bar */}
+      {/* NLP search bar */}
       <form
-        onSubmit={handleSearch}
+        onSubmit={(e) => void handleSearch(e)}
         className="card-elevated rounded-2xl bg-white p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
       >
         <div className="flex items-center gap-2.5 px-3 py-1.5 flex-1">
@@ -145,30 +215,25 @@ export function DirectoryPage() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by partner name, port (INNSA, Mundra), HS code, cargo, or certification..."
             className="w-full text-sm text-ink focus:outline-none"
             aria-label="Natural language partner search"
           />
         </div>
         <button
           type="submit"
-          className="sutra-press inline-flex items-center justify-center gap-2 rounded-xl bg-ink px-5 py-2.5 text-xs font-semibold text-ivory hover:bg-ink-elevated"
+          disabled={searching}
+          className="sutra-press inline-flex items-center justify-center gap-2 rounded-xl bg-ink px-5 py-2.5 text-xs font-semibold text-ivory hover:bg-ink-elevated disabled:opacity-60"
         >
           <Search className="h-3.5 w-3.5" />
-          Search
+          {searching ? "Searching..." : "Search"}
         </button>
       </form>
 
       {/* Understood chips (dynamically updated from NLP response) */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-light mr-1">What Sutra understood</span>
-        {(
-          nlpResult?.understoodChips ?? [
-            "Customs agent",
-            "HS 08 · fresh fruit · APEDA",
-            "INNSA",
-            "Variance under 2%",
-          ]
-        ).map((chip) => (
+        {(understoodChips.length > 0 ? understoodChips : ["All verified partners"]).map((chip) => (
           <span
             key={chip}
             className="rounded-full bg-white px-3 py-1 font-medium text-ink shadow-sm"
@@ -178,7 +243,7 @@ export function DirectoryPage() {
         ))}
         <span className="inline-flex items-center gap-1.5 rounded-full bg-lens/12 px-3 py-1 font-semibold text-lens">
           <Cpu className="h-3.5 w-3.5" />
-          {searchingNlp
+          {searching
             ? "Matching…"
             : nlpResult
               ? `${nlpResult.mode} (${nlpResult.model})`
@@ -286,15 +351,17 @@ export function DirectoryPage() {
                 { id: "customs_broker", label: "Customs agent" },
                 { id: "transporter", label: "Transporter" },
                 { id: "freight_forwarder", label: "Freight forwarder" },
+                { id: "shipping_line", label: "Shipping line" },
                 { id: "warehouse", label: "Warehouse or CFS" },
               ].map((s) => (
                 <label key={s.id} className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={serviceFilter === s.id}
-                    onChange={() =>
-                      setServiceFilter(serviceFilter === s.id ? "all" : s.id)
-                    }
+                    onChange={() => {
+                      setNlpResults(null);
+                      setServiceFilter(serviceFilter === s.id ? "all" : s.id);
+                    }}
                     className="accent-ink rounded"
                   />
                   <span className="text-ink">{s.label}</span>
@@ -320,9 +387,10 @@ export function DirectoryPage() {
                     <input
                       type="checkbox"
                       checked={cargoFilter === c.id}
-                      onChange={() =>
-                        setCargoFilter(cargoFilter === c.id ? "all" : c.id)
-                      }
+                      onChange={() => {
+                        setNlpResults(null);
+                        setCargoFilter(cargoFilter === c.id ? "all" : c.id);
+                      }}
                       className="accent-ink rounded"
                     />
                     <span className="text-ink">{c.label}</span>
@@ -353,7 +421,10 @@ export function DirectoryPage() {
                     <input
                       type="checkbox"
                       checked={portFilter === p.id}
-                      onChange={() => setPortFilter(portFilter === p.id ? "all" : p.id)}
+                      onChange={() => {
+                        setNlpResults(null);
+                        setPortFilter(portFilter === p.id ? "all" : p.id);
+                      }}
                       className="accent-ink rounded"
                     />
                     <span className="text-ink">{p.label}</span>
@@ -375,7 +446,10 @@ export function DirectoryPage() {
               max={10}
               step={1}
               value={maxVariance}
-              onChange={(e) => setMaxVariance(Number(e.target.value))}
+              onChange={(e) => {
+                setNlpResults(null);
+                setMaxVariance(Number(e.target.value));
+              }}
               className="w-full accent-ink"
             />
             <div className="flex justify-between font-mono text-[10px] text-muted-light">
@@ -388,12 +462,15 @@ export function DirectoryPage() {
           <div>
             <p className="font-semibold text-ink mb-2">Certifications</p>
             <div className="space-y-1.5">
-              {["APEDA", "AEO", "IMDG"].map((cert) => (
+              {["APEDA", "AEO", "GDP Pharma", "IMDG", "FIATA"].map((cert) => (
                 <label key={cert} className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={certFilter === cert}
-                    onChange={() => setCertFilter(certFilter === cert ? "all" : cert)}
+                    onChange={() => {
+                      setNlpResults(null);
+                      setCertFilter(certFilter === cert ? "all" : cert);
+                    }}
                     className="accent-ink rounded"
                   />
                   <span className="text-ink">{cert}</span>
@@ -407,9 +484,9 @@ export function DirectoryPage() {
         <div className="lg:col-span-9 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
             <p className="text-ink font-semibold">
-              {qualifying.length} partners qualify{" "}
+              {qualifying.length} partner{qualifying.length === 1 ? "" : "s"} qualify{" "}
               <span className="font-normal text-muted-light">
-                · {Math.max(0, 15 - qualifying.length)} others ruled out by your filters
+                · {Math.max(0, lsps.length - qualifying.length)} others ruled out by your filters
               </span>
             </p>
             <div className="flex items-center gap-2">

@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import * as Tabs from "@radix-ui/react-tabs";
 import { motion } from "motion/react";
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   Clock,
   Eye,
@@ -17,6 +18,8 @@ import {
 import { DriverPhoneFlow } from "../components/DriverPhoneFlow";
 import { BatonNodeGraph } from "../components/BatonNodeGraph";
 import { useWorkspace } from "../context/WorkspaceContext";
+import { sutraApi } from "../lib/api";
+import type { BatonChair, MilestoneEntry, QuantityConflict, ReverseClockStep } from "../types/sutra";
 
 type RoomLens =
   | "exporter"
@@ -27,34 +30,186 @@ type RoomLens =
   | "admin";
 
 export function ShipmentRoomPage() {
+  const navigate = useNavigate();
   const { shipmentId = "SHP-1001" } = useParams();
   const {
+    backendLive,
     shipments,
     batonChairs,
     acceptBaton,
     milestones,
     conflicts,
-    isDispatchFrozen,
     requestRecount,
     resolveConflict,
     reverseClock,
     documents,
+    setNewShipmentOpen,
   } = useWorkspace();
 
   const [lens, setLens] = useState<RoomLens>("exporter");
   const [ticketExpanded, setTicketExpanded] = useState(false);
+  const [roomConflicts, setRoomConflicts] = useState<QuantityConflict[]>([]);
+  const [roomClock, setRoomClock] = useState<ReverseClockStep[]>([]);
 
   const shipment =
     shipments.find((s) => s.shipment_id === shipmentId) ?? shipments[0];
-  const openConflict = conflicts[0];
-  const acceptedCount = batonChairs.filter((c) => c.status === "accepted").length;
+  const isDemoSpine = shipment.shipment_id === "SHP-1001";
+
+  useEffect(() => {
+    if (isDemoSpine || !backendLive) {
+      setRoomConflicts([]);
+      setRoomClock([]);
+      return;
+    }
+    let active = true;
+    (async () => {
+      const [cRes, clkRes] = await Promise.all([
+        sutraApi.listConflicts(shipment.shipment_id),
+        sutraApi.getReverseClock(shipment.shipment_id),
+      ]);
+      if (!active) return;
+      if (cRes.live) setRoomConflicts(cRes.data);
+      if (clkRes.live && Array.isArray(clkRes.data)) {
+        setRoomClock(
+          (clkRes.data as ReverseClockStep[]).map((step) => ({
+            ...step,
+            deadline_label:
+              step.deadline_label ??
+              new Date(step.deadline_ist).toLocaleString("en-IN", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+          }))
+        );
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [shipment.shipment_id, isDemoSpine, backendLive]);
+
+  const activeConflicts = isDemoSpine ? conflicts : roomConflicts;
+  const openConflict = activeConflicts.find((c) => c.status === "open") ?? activeConflicts[0];
+  const roomFrozen = activeConflicts.some((c) => c.status === "open");
+
+  const activeChairs: BatonChair[] = useMemo(() => {
+    if (isDemoSpine) return batonChairs;
+    const assigned = shipment.assigned_lsps ?? {};
+    const roles: Array<{ role: BatonChair["role"]; subtitle: string; initials: string; color: string }> = [
+      { role: "exporter", subtitle: "Exporter", initials: "EX", color: "#F7B93E" },
+      { role: "transporter", subtitle: "Transporter", initials: "TR", color: "#3DDBC0" },
+      { role: "warehouse", subtitle: "Warehouse / CFS", initials: "WH", color: "#60A5FA" },
+      { role: "customs_broker", subtitle: "Customs agent", initials: "CH", color: "#7C6CFF" },
+      { role: "freight_forwarder", subtitle: "Freight forwarder", initials: "FF", color: "#F7B93E" },
+    ];
+    return roles.map((r) => {
+      const assignedId = r.role === "exporter" ? shipment.exporter_name : assigned[r.role];
+      return {
+        role: r.role,
+        initials: r.initials,
+        avatar_color: r.color,
+        org_name: assignedId ?? "Unassigned chair",
+        role_subtitle: r.subtitle,
+        required: true,
+        assigned_org_id: assignedId ?? null,
+        status: assignedId ? "accepted" : "empty",
+      };
+    });
+  }, [isDemoSpine, batonChairs, shipment]);
+
+  const activeMilestones: MilestoneEntry[] = useMemo(() => {
+    if (isDemoSpine) return milestones;
+    const order = [
+      { key: "RFQ_SENT", title: "Quotes requested" },
+      { key: "BOOKED", title: "Booking confirmed" },
+      { key: "CARTING", title: "CFS carting & stuffing" },
+      { key: "CUSTOMS_FILED", title: "Customs filing" },
+      { key: "LEO_GRANTED", title: "LEO granted" },
+      { key: "VESSEL_SAILED", title: "Vessel departed" },
+      { key: "DELIVERED", title: "Delivered" },
+    ];
+    const currentIdx = Math.max(
+      0,
+      order.findIndex((o) => o.key === shipment.status)
+    );
+    return order.map((o, idx) => ({
+      id: `ms-${o.key}`,
+      title: o.title,
+      subtitle: idx === currentIdx ? shipment.baton_note ?? "Current stage" : "",
+      date_label: idx <= currentIdx ? "Done" : "Pending",
+      state: idx <= currentIdx ? "done" : "upcoming",
+    }));
+  }, [isDemoSpine, milestones, shipment]);
+
+  const activeClock = isDemoSpine
+    ? reverseClock
+    : roomClock.length > 0
+    ? roomClock
+    : reverseClock;
+
+  const activeDocuments = useMemo(() => {
+    if (isDemoSpine) return documents;
+    return (shipment.available_docs ?? []).map((docType, idx) => ({
+      doc_id: `${shipment.shipment_id}-DOC-${idx + 1}`,
+      shipment_id: shipment.shipment_id,
+      doc_type: docType,
+      title: docType.replaceAll("_", " "),
+      subtitle: "Verified on Cargo Passport",
+      version: 1,
+      sight_status: "shared" as const,
+      badge_label: "Shared",
+      shared_with_roles: ["exporter", "customs_broker"] as BatonChair["role"][],
+    }));
+  }, [isDemoSpine, documents, shipment]);
+
+  const acceptedCount = activeChairs.filter((c) => c.status === "accepted").length;
 
   const isPriceHidden = lens === "transporter" || lens === "warehouse";
-  const customsChair = batonChairs.find((c) => c.role === "customs_broker");
+  const customsChair = activeChairs.find((c) => c.role === "customs_broker");
   const customsAccepted = customsChair?.status === "accepted";
 
   return (
     <div className="mx-auto max-w-[1160px] space-y-5">
+      {/* Top Shipments Bar / Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-light bg-white px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to="/app/shipments"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink hover:text-zari"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            All shipments ({shipments.length})
+          </Link>
+          <span className="text-border-light">|</span>
+          <label htmlFor="shipment-room-switcher" className="sr-only">
+            Switch active shipment
+          </label>
+          <select
+            id="shipment-room-switcher"
+            value={shipment.shipment_id}
+            onChange={(e) => navigate(`/app/shipments/${e.target.value}`)}
+            className="rounded-lg border border-border-light bg-ivory-surface px-2.5 py-1 font-mono text-xs font-semibold text-ink"
+          >
+            {shipments.map((s) => (
+              <option key={s.shipment_id} value={s.shipment_id}>
+                {s.shipment_id} · {s.origin_locode} → {s.destination_locode} ({s.stage_label ?? s.status})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setNewShipmentOpen(true)}
+          className="sutra-press inline-flex items-center gap-1.5 rounded-xl bg-zari px-3 py-1.5 text-xs font-bold text-ink"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New shipment
+        </button>
+      </div>
+
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
@@ -71,7 +226,7 @@ export function ShipmentRoomPage() {
             <span className="rounded-full bg-zari/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#9B6B08]">
               {shipment.stage_label ?? "Received at CFS"}
             </span>
-            {isDispatchFrozen && (
+            {roomFrozen && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF0EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#C94435]">
                 <AlertTriangle className="h-3 w-3" />
                 1 conflict
@@ -113,7 +268,7 @@ export function ShipmentRoomPage() {
       </div>
 
       {/* Conflict Banner */}
-      {isDispatchFrozen && openConflict ? (
+      {roomFrozen && openConflict ? (
         <motion.div
           initial={{ opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0 }}
@@ -155,12 +310,12 @@ export function ShipmentRoomPage() {
       ) : (
         <div className="rounded-2xl border border-verified/35 bg-verified/12 px-5 py-3.5 flex items-center justify-between text-xs text-[#0B6D5E]">
           <span className="font-semibold">
-            ✓ Carton count matched. Dispatch unfrozen for customs filing.
+            ✓ {isDemoSpine ? "Carton count matched. Dispatch unfrozen for customs filing." : `No quantity conflicts on ${shipment.shipment_id}. Ready for partner handoffs.`}
           </span>
         </div>
       )}
 
-      {ticketExpanded && isDispatchFrozen && openConflict && (
+      {ticketExpanded && roomFrozen && openConflict && (
         <div className="rounded-2xl border border-border-light bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div>
             <p className="font-bold text-ink">
@@ -261,7 +416,7 @@ export function ShipmentRoomPage() {
               </div>
 
               <div className="relative mt-4 space-y-3 pl-5 before:absolute before:top-4 before:bottom-4 before:left-[9px] before:w-[2px] before:bg-border-light">
-                {batonChairs.map((chair) => {
+                {activeChairs.map((chair) => {
                   const isEmpty = chair.status === "empty";
                   const isOffered = chair.status === "offered";
                   const isAccepted = chair.status === "accepted";
@@ -386,13 +541,13 @@ export function ShipmentRoomPage() {
             </div>
 
             <div className="mt-4 space-y-4 relative">
-              {milestones.map((ms, idx) => {
+              {activeMilestones.map((ms, idx) => {
                 const isDone = ms.state === "done";
                 const isConflict = ms.state === "conflict";
                 return (
                   <div key={ms.id} className="relative flex gap-3.5">
                     {/* vertical line */}
-                    {idx < milestones.length - 1 && (
+                    {idx < activeMilestones.length - 1 && (
                       <span className="absolute left-[11px] top-6 bottom-[-16px] w-px bg-border-light" />
                     )}
 
@@ -478,7 +633,7 @@ export function ShipmentRoomPage() {
               </p>
 
               <ul className="mt-3 space-y-1.5 text-[11.5px]">
-                {reverseClock.map((step, idx) => (
+                {activeClock.map((step, idx) => (
                   <li key={step.step_name} className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 text-ink">
                       <span
@@ -514,7 +669,11 @@ export function ShipmentRoomPage() {
               </div>
 
               <div className="mt-2.5 space-y-2">
-                {documents.map((d) => (
+                {activeDocuments.length === 0 ? (
+                  <p className="text-[11px] text-muted-light py-2">
+                    No documents uploaded yet for {shipment.shipment_id}.
+                  </p>
+                ) : activeDocuments.map((d) => (
                   <Link
                     key={d.doc_id}
                     to="/app/documents"
