@@ -340,7 +340,8 @@ export function RequestQuotesDialog() {
                 Preview on WhatsApp ({whatsappPartners.map((p) => p.name).join(", ")})
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-ink">
-                Hi {whatsappPartners[0].name},{" "}
+                [RFQ {activeShipment?.shipment_id ?? "SHP-1001"}] Hi{" "}
+                {whatsappPartners[0].name},{" "}
                 {activeShipment?.exporter_name ?? "Exporter"} needs a quote:{" "}
                 {totalCartons} cartons ({totalWeight} kg),{" "}
                 {activeShipment?.origin_locode ?? "INNSA"} to{" "}
@@ -348,7 +349,10 @@ export function RequestQuotesDialog() {
                 {activeShipment?.incoterm ?? "FOB"}, HS{" "}
                 {primaryItem?.hs_code ?? "61091000"}, ready Mon 14 Dec. Please
                 reply with your all-in number and free detention days by{" "}
-                {activeDue}.
+                {activeDue}. Quote or update via{" "}
+                <span className="font-mono text-[11px] underline">
+                  https://xportpro.demo/rfq/{activeShipment?.shipment_id ?? "SHP-1001"}-{whatsappPartners[0].lsp_id}
+                </span>
               </p>
             </div>
           )}

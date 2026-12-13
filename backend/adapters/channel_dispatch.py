@@ -57,9 +57,20 @@ class ChannelDispatchAgent:
                 )
             elif channel == ChannelType.WHATSAPP:
                 recipient = os.getenv("DEMO_TO_PHONE") or "+91-98000-00000"
+                items = getattr(shipment, "items", []) or []
+                total_cartons = sum(getattr(i, "cartons", 0) for i in items)
+                total_weight = round(sum(getattr(i, "gross_weight_kg", 0) for i in items))
+                hs_code = items[0].hs_code if items else "61091000"
+                wa_text = (
+                    f"[RFQ {shipment.shipment_id}] Hi {lsp.company_name}, "
+                    f"{shipment.exporter_name} needs a quote: {total_cartons} cartons ({total_weight} kg), "
+                    f"{shipment.origin_locode} to {shipment.destination_locode}, {shipment.incoterm.value if hasattr(shipment.incoterm, 'value') else shipment.incoterm}, "
+                    f"HS {hs_code}, ready Mon 14 Dec. Please reply with your all-in number and free "
+                    f"detention days. Quote or update via {magic_url}"
+                )
                 status, ext_id = self._send_whatsapp(
                     phone=recipient.lstrip("+").replace("-", ""),
-                    text=f"{subject} — Quote or update via {magic_url}",
+                    text=wa_text,
                 )
             else:
                 _payload = export_shipment_to_logisys(shipment)
