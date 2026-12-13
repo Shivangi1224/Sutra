@@ -233,7 +233,7 @@ export function ShipmentRoomPage() {
               </span>
             )}
           </div>
-          <p className="mt-1.5 text-xs text-muted-light">
+          <p className="mt-1.5 max-w-xl text-xs text-muted-light leading-relaxed">
             {shipment.exporter_name} → {shipment.destination_name ?? shipment.destination_locode} ·{" "}
             {shipment.items[0]?.description} · {shipment.items[0]?.cartons} cartons ·{" "}
             {shipment.items[0]?.gross_weight_kg} kg ·{" "}
@@ -242,10 +242,10 @@ export function ShipmentRoomPage() {
         </div>
 
         {/* Lens Switcher (Radix Tabs) */}
-        <div className="flex flex-col items-start lg:items-end gap-1">
+        <div className="flex shrink-0 flex-col items-start lg:items-end gap-1">
           <span className="text-[11px] text-muted-light">Viewing as</span>
           <Tabs.Root value={lens} onValueChange={(v) => setLens(v as RoomLens)}>
-            <Tabs.List className="inline-flex flex-wrap rounded-xl border border-border-light bg-white p-1 gap-1">
+            <Tabs.List className="inline-flex flex-nowrap items-center whitespace-nowrap overflow-x-auto max-w-full rounded-xl border border-border-light bg-white p-1 gap-0.5">
               {[
                 { id: "exporter", label: "Exporter" },
                 { id: "transporter", label: "Transporter" },
@@ -257,7 +257,7 @@ export function ShipmentRoomPage() {
                 <Tabs.Trigger
                   key={t.id}
                   value={t.id}
-                  className="sutra-press rounded-lg px-3 py-1.5 text-xs font-semibold text-ink transition-colors data-[state=active]:bg-ink data-[state=active]:text-ivory"
+                  className="sutra-press shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-ink transition-colors data-[state=active]:bg-ink data-[state=active]:text-ivory"
                 >
                   {t.label}
                 </Tabs.Trigger>

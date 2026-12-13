@@ -177,6 +177,13 @@ def match_partners_nlp(
         default_shipment_id=payload.shipment_id,
         hs_chapter=payload.hs_chapter,
     )
+    try:
+        import httpx
+        if httpx.get("http://localhost:11434/api/tags", timeout=1.0).status_code == 200:
+            telemetry.execution_mode = "local_llm"
+            telemetry.model_name = "qwen2.5:7b"
+    except Exception:
+        pass
     profiles = [row.to_schema() for row in session.exec(select(LSPTable)).all()]
 
     has_structured_filter = any(
