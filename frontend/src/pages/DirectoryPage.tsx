@@ -323,7 +323,7 @@ export function DirectoryPage() {
         )
       ) : null}
 
-      {lsps.length > 0 ? <LspVarianceChart lsps={lsps} /> : null}
+      {qualifying.length > 0 ? <LspVarianceChart lsps={qualifying} /> : null}
 
       {/* Filters + Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

@@ -25,6 +25,7 @@ export function DocumentsPage() {
   } = useWorkspace();
 
   const [selectedDocId, setSelectedDocId] = useState("DOC-1001-TE");
+  const selectedDoc = documents.find((d) => d.doc_id === selectedDocId) ?? documents[0];
 
   const failedChecks = preCustomsRows.filter((r) => r.status === "mismatch").length;
 
@@ -135,8 +136,112 @@ export function DocumentsPage() {
           </div>
         </div>
 
-        {/* Center: Minted Price-Free Transport Extract */}
+        {/* Center: Dynamic Document Preview (4 distinct docs based on selectedDocId) */}
         <div className="lg:col-span-5 rounded-2xl border border-border-light bg-white p-5 shadow-xs">
+          {selectedDocId === "DOC-1001-INV" ? (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3 pb-4 border-b border-border-light">
+                <div>
+                  <p className="text-xs text-muted-light">Commercial invoice · v3</p>
+                  <h2 className="font-mono text-2xl font-bold text-ink">INV-2026-1001</h2>
+                  <p className="mt-0.5 text-[11px] text-muted-light">
+                    Exporter: ABC Textiles, Pune → Buyer: Al Noor Garments, Dubai
+                  </p>
+                </div>
+                <span className="rounded-full bg-zari/20 px-3 py-1 text-xs font-semibold text-[#9B6B08]">
+                  Commercial · Restricted
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl bg-ivory-surface p-3">
+                  <p className="text-[11px] text-muted-light">Incoterm &amp; Lane</p>
+                  <p className="mt-0.5 font-semibold text-ink">FOB · INNSA → AEJEA</p>
+                </div>
+                <div className="rounded-xl bg-ivory-surface p-3">
+                  <p className="text-[11px] text-muted-light">Invoice Total</p>
+                  <p className="mt-0.5 font-mono font-bold text-ink">USD 4,850.00</p>
+                </div>
+              </div>
+              <div className="rounded-xl border border-border-light p-3 text-xs">
+                <p className="font-semibold text-ink">Line Item</p>
+                <p className="mt-1 text-muted-light">
+                  1,000 pcs · 100% Cotton Knitted T-Shirts (<span className="font-mono">HS 61091000</span>)
+                </p>
+                <p className="mt-1 font-mono text-ink">1,000 × $4.85 = $4,850.00 (20 cartons)</p>
+              </div>
+              <p className="text-[11px] text-muted-light">
+                RBAC Note: Commercial pricing is visible to Exporter, CHA &amp; Forwarder, and hidden from Transporter/Warehouse.
+              </p>
+            </div>
+          ) : selectedDocId === "DOC-1001-PKL" ? (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3 pb-4 border-b border-border-light">
+                <div>
+                  <p className="text-xs text-muted-light">Packing list · v2</p>
+                  <h2 className="font-mono text-2xl font-bold text-ink">PKL-2026-1001</h2>
+                  <p className="mt-0.5 text-[11px] text-muted-light">
+                    Marks &amp; Numbers: AT-DXB-01 to AT-DXB-20
+                  </p>
+                </div>
+                <span className="rounded-full bg-verified/15 px-3 py-1 text-xs font-semibold text-[#0B6D5E]">
+                  Verified Match
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-xl bg-ivory-surface p-3">
+                  <p className="text-[11px] text-muted-light">Total Cartons</p>
+                  <p className="mt-0.5 font-mono font-bold text-ink">20 ctns</p>
+                </div>
+                <div className="rounded-xl bg-ivory-surface p-3">
+                  <p className="text-[11px] text-muted-light">Net Weight</p>
+                  <p className="mt-0.5 font-mono font-bold text-ink">235.0 kg</p>
+                </div>
+                <div className="rounded-xl bg-ivory-surface p-3">
+                  <p className="text-[11px] text-muted-light">Gross Weight</p>
+                  <p className="mt-0.5 font-mono font-bold text-ink">250.0 kg</p>
+                </div>
+              </div>
+              <div className="rounded-xl border border-border-light p-3 text-xs space-y-1">
+                <p className="font-semibold text-ink">Carton Breakdown</p>
+                <p className="text-muted-light">20 × Master Corrugated Cartons (50 pcs/ctn · 12.5 kg gross/ctn)</p>
+                <p className="font-mono text-[11px] text-[#0B6D5E]">✓ Gross ≥ Net invariant passed ($0.000)</p>
+              </div>
+            </div>
+          ) : selectedDocId === "DOC-1001-SB" ? (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3 pb-4 border-b border-border-light">
+                <div>
+                  <p className="text-xs text-muted-light">Shipping bill draft · v1</p>
+                  <h2 className="font-mono text-2xl font-bold text-ink">SB-INNSA-88412</h2>
+                  <p className="mt-0.5 text-[11px] text-muted-light">
+                    CHA: Global Customs Assist (Meera) · Port: INNSA (Nhava Sheva)
+                  </p>
+                </div>
+                <span className="rounded-full bg-lens/15 px-3 py-1 text-xs font-semibold text-lens">
+                  ICEGATE Draft
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl bg-ivory-surface p-3">
+                  <p className="text-[11px] text-muted-light">HS Code &amp; Scheme</p>
+                  <p className="mt-0.5 font-mono font-semibold text-ink">61091000 · RoSCTL</p>
+                </div>
+                <div className="rounded-xl bg-ivory-surface p-3">
+                  <p className="text-[11px] text-muted-light">Declared FOB Value</p>
+                  <p className="mt-0.5 font-mono font-bold text-ink">
+                    {failedChecks > 0 ? "USD 4,580 (Mismatch)" : "USD 4,850 (Matched)"}
+                  </p>
+                </div>
+              </div>
+              <div className="rounded-xl border border-border-light p-3 text-xs">
+                <p className="font-semibold text-ink">Customs Gate Status</p>
+                <p className="mt-1 text-muted-light">
+                  {selectedDoc?.title ?? "Shipping bill draft"} · Sighted by Meera. Ready for LEO once Pre-Customs Guard has 0 mismatches.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-border-light">
             <div>
               <p className="text-xs text-muted-light">Transport extract</p>
@@ -244,6 +349,8 @@ export function DocumentsPage() {
                   Revoke access
                 </button>
               </div>
+            </>
+          )}
             </>
           )}
         </div>

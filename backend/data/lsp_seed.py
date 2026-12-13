@@ -380,3 +380,81 @@ SEED_LSPS: List[LSPProfile] = [
         preferred_channel=ChannelType.MAGIC_LINK,
     ),
 ]
+
+_EXTRA_PREFIXES = [
+    "Bharat", "Deccan", "Sahyadri", "Navkar", "Surya", "Vanguard", "Indus", "Kaveri",
+    "Narmada", "Coromandel", "Malabar", "Konkan", "Panchsheel", "Trident", "Gateway",
+    "Pacific", "Crown", "Zenith", "Meridian", "Atlas", "Horizon", "Sterling", "Prime",
+    "Apex", "Aryan", "Kesar", "Sagar", "Samudra", "Nautical", "Oceanic", "Portline",
+    "Continental", "Transworld", "Globalink", "EuroAsia", "GulfStar", "Harbor",
+]
+
+_EXTRA_SUFFIXES = {
+    ServiceCategory.FREIGHT_FORWARDER: ["Freight Forwarders", "Global Logistics", "Cargo Movers"],
+    ServiceCategory.CUSTOMS_BROKER: ["Customs Clearing", "EXIM Brokers", "Port Clearance"],
+    ServiceCategory.TRANSPORTER: ["Container Carriers", "Roadlines", "Fleet Logistics"],
+    ServiceCategory.WAREHOUSE: ["Bonded CFS", "Cold Storage", "Logistics Park"],
+    ServiceCategory.SHIPPING_LINE: ["Container Lines", "Maritime Express", "Seaways"],
+}
+
+_EXTRA_CATS = [
+    ServiceCategory.FREIGHT_FORWARDER,
+    ServiceCategory.CUSTOMS_BROKER,
+    ServiceCategory.TRANSPORTER,
+    ServiceCategory.WAREHOUSE,
+    ServiceCategory.SHIPPING_LINE,
+]
+
+_EXTRA_LANES = [
+    ("INNSA", "AEJEA"),
+    ("INNSA", "DEHAM"),
+    ("INMUN", "NLRTM"),
+    ("INMAA", "DEHAM"),
+    ("INTKD", "USNYC"),
+    ("INNSA", "USNYC"),
+]
+
+_EXTRA_HS = [
+    ("0804", ["fresh_fruit", "cold_chain"], ["APEDA", "AEO"]),
+    ("6109", ["textiles", "apparel"], ["AEO", "FIATA"]),
+    ("3004", ["pharma", "cold_chain"], ["GDP", "IATA", "AEO"]),
+    ("2905", ["chemicals", "hazmat"], ["IMDG", "AEO"]),
+    ("8708", ["auto_parts", "engineering"], ["AEO", "MTO"]),
+    ("0910", ["spices", "agro"], ["APEDA", "FIATA"]),
+]
+
+_EXTRA_CHANNELS = [
+    ChannelType.WHATSAPP,
+    ChannelType.EMAIL,
+    ChannelType.LOGISYS_WEBHOOK,
+]
+
+_existing_count = len(SEED_LSPS)
+for _i in range(max(0, 100 - _existing_count)):
+    _cat = _EXTRA_CATS[_i % len(_EXTRA_CATS)]
+    _orig, _dest = _EXTRA_LANES[_i % len(_EXTRA_LANES)]
+    _hs, _specs, _certs = _EXTRA_HS[(_i + 1) % len(_EXTRA_HS)]
+    _prefix = _EXTRA_PREFIXES[_i % len(_EXTRA_PREFIXES)]
+    _suffix_list = _EXTRA_SUFFIXES[_cat]
+    _suffix = _suffix_list[(_i // len(_EXTRA_PREFIXES)) % len(_suffix_list)]
+    _variance = round(0.9 + ((_i * 7) % 38) * 0.1, 1)
+    _detention = [4, 5, 7, 10, 12, 14][_i % 6]
+
+    SEED_LSPS.append(
+        LSPProfile(
+            lsp_id=f"LSP-REG-{_existing_count + _i + 1:03d}",
+            company_name=f"{_prefix} {_suffix} #{_existing_count + _i + 1}",
+            service_category=_cat,
+            supported_locodes=[_orig, _dest, "INBOM"],
+            trade_lanes=[f"{_orig}-{_dest}"],
+            cargo_specialties=_specs,
+            certifications=_certs,
+            hs_track_records={_hs: 18 + ((_i * 11) % 160)},
+            quote_variance_pct=_variance,
+            free_detention_days=_detention,
+            surcharges_itemized=(_variance <= 3.5),
+            avg_sla_score=float(85 + ((_i * 3) % 13)),
+            on_time_rate=round(0.86 + ((_i * 3) % 12) * 0.01, 2),
+            preferred_channel=_EXTRA_CHANNELS[_i % len(_EXTRA_CHANNELS)],
+        )
+    )
